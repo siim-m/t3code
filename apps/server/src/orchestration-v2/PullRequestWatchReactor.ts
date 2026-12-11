@@ -31,7 +31,7 @@ import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schedule from "effect/Schedule";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
@@ -301,6 +301,21 @@ export const make = Effect.gen(function* () {
   const readFailures = new Map<string, number>();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
+  type WatchSweepState =
+    | { readonly _tag: "Active" }
+    | { readonly _tag: "Idle" }
+    | { readonly _tag: "Parked" };
+  let watchSweepState: WatchSweepState = { _tag: "Active" };
+  let watchActivityVersion = 0;
+  const watchSweepWake = yield* Queue.sliding<void>(1);
+  const noteWatchActivity = () => {
+    watchActivityVersion += 1;
+    const wasParked = watchSweepState._tag === "Parked";
+    watchSweepState = { _tag: "Active" };
+    if (wasParked) {
+      Queue.offerUnsafe(watchSweepWake, undefined);
+    }
+  };
   // A pass reads watches and records new ones, so passes must not overlap.
   const passes = Semaphore.makeUnsafe(1);
   const lastReads = new Map<string, LastRead>();
@@ -784,6 +799,10 @@ export const make = Effect.gen(function* () {
   // The sweep and change reads each name their own span.
   const pass = Effect.fnUntraced(function* (changed: string | undefined) {
     held = [];
+    const readVersion = watchActivityVersion;
+    if (changed === undefined) {
+      watchSweepState = { _tag: "Active" };
+    }
     const threads = yield* projections.getThreadsWithPullRequests();
     const targets = threads.flatMap((thread) =>
       visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
@@ -823,6 +842,11 @@ export const make = Effect.gen(function* () {
     }));
     if (changed === undefined) {
       currentGroups = groups;
+      if (groups.length > 0) {
+        watchSweepState = { _tag: "Active" };
+      } else if (watchActivityVersion === readVersion) {
+        watchSweepState = { _tag: "Idle" };
+      }
       for (const cache of [readFailures, lastReads, threadTails]) {
         for (const key of cache.keys()) if (!byPullRequest.has(key)) cache.delete(key);
       }
@@ -947,7 +971,12 @@ export const make = Effect.gen(function* () {
         agentEnds.set(event.threadId, commands);
         commands.set(item.id, changeRequestsClosedBy(item.input));
         if (isOrchestrationV2WorkActive(item.status)) return Effect.void;
+        finished.delete(item.id);
         finished.add(item.id);
+        if (finished.size > 512) {
+          const oldest = finished.values().next().value;
+          if (oldest !== undefined) finished.delete(oldest);
+        }
         const done = Effect.sync(() => {
           commands.delete(item.id);
           if (commands.size === 0 && agentEnds.get(event.threadId) === commands) {
@@ -990,7 +1019,11 @@ export const make = Effect.gen(function* () {
     yield* forkParked(
       Stream.runForEach(engine.streamDomainEvents, (event) => {
         if (event.type !== "thread.pull-request-synced") return Effect.void;
-        const unread = visibleThreadPullRequests(event.payload.pullRequests ?? []).flatMap((link) =>
+        const visible = visibleThreadPullRequests(event.payload.pullRequests ?? []);
+        if (visible.some((link) => link.watch !== undefined)) {
+          noteWatchActivity();
+        }
+        const unread = visible.flatMap((link) =>
           link.watch === undefined || lives.has(lifeKeyOf(event.threadId, link, link.watch))
             ? []
             : [threadPullRequestKeyOf(link)],
@@ -999,11 +1032,19 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.catchCause(logFailure("pull request watch event stream failed", {}))),
     );
     yield* forkParked(
-      sweep.pipe(
-        Effect.andThen(follow),
-        Effect.repeat(Schedule.spaced(`${SWEEP_MINUTES} minutes`)),
-        Effect.asVoid,
-      ),
+      Effect.gen(function* () {
+        while (true) {
+          yield* sweep;
+          yield* follow;
+          if (watchSweepState._tag === "Idle") {
+            // Park at 0 wakeups/s and 0 SQLite reads when no pull request watches are active.
+            watchSweepState = { _tag: "Parked" };
+            yield* Queue.take(watchSweepWake);
+            continue;
+          }
+          yield* Effect.sleep(`${SWEEP_MINUTES} minutes`);
+        }
+      }),
     );
   });
 

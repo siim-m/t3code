@@ -47,7 +47,9 @@ const VCS_STATUS_REFRESH_FAILURE_BASE_DELAY = Duration.seconds(30);
 const VCS_STATUS_REFRESH_FAILURE_MAX_DELAY = Duration.minutes(15);
 // Polls that publish nothing back off up to this; any published change resumes the interval.
 const VCS_STATUS_IDLE_POLL_MAX_DELAY = Duration.minutes(5);
-const VCS_STATUS_CACHE_CAPACITY = 256;
+const VCS_STATUS_NO_REMOTE_POLL_INTERVAL = Duration.minutes(5);
+const VCS_STATUS_CACHE_CAPACITY = 8;
+const VCS_STATUS_IDLE_TTL_MS = 30_000;
 const MAX_FAILURE_DIAGNOSTIC_VALUES = 8;
 // A held index.lock fails the read, and its removal moves no HEAD to trigger another.
 const CHECKOUT_REFRESH_RETRY = Schedule.exponential(Duration.seconds(1)).pipe(
@@ -58,6 +60,8 @@ const CHECKOUT_REFRESH_RETRY = Schedule.exponential(Duration.seconds(1)).pipe(
 const MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH = 128;
 const GIT_INIT_PROBE_INTERVAL = Duration.millis(100);
 const GIT_INIT_PROBE_RETRY = 50;
+// @effect-diagnostics-next-line globalDate:off -- Wall-clock idle TTL tracking outside TestClock.
+const wallClockNow = () => Date.now();
 
 function boundedDiagnosticValue(value: string): string {
   return value.slice(0, MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH);
@@ -403,7 +407,22 @@ export const make = Effect.gen(function* () {
   const broadcasterScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
     Scope.close(scope, Exit.void),
   );
+  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const detailedSubscribers = new Map<string, number>();
+  const watchedHeadCwds = new Set<string>();
+  const cacheTouchedAt = new Map<string, number>();
+  const branchTouchedAt = new Map<string, number>();
+  let idleEvictionTimer: ReturnType<typeof setTimeout> | undefined;
+  let broadcasterClosed = false;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      broadcasterClosed = true;
+      if (idleEvictionTimer !== undefined) {
+        clearTimeout(idleEvictionTimer);
+        idleEvictionTimer = undefined;
+      }
+    }),
+  );
   const branches = new Map<
     string,
     {
@@ -416,6 +435,20 @@ export const make = Effect.gen(function* () {
   let branchRevision = 0;
   // A slow detailed read must not replace a newer HEAD-only observation.
   let branchObservation = 0;
+  const evictExcessBranches = (retainedCwd?: string) => {
+    for (const candidate of branches.keys()) {
+      if (branches.size <= VCS_STATUS_CACHE_CAPACITY) break;
+      if (
+        candidate === retainedCwd ||
+        detailedSubscribers.has(candidate) ||
+        watchedHeadCwds.has(candidate)
+      ) {
+        continue;
+      }
+      branches.delete(candidate);
+      branchTouchedAt.delete(candidate);
+    }
+  };
   const publishBranch = Effect.fn("VcsStatusBroadcaster.publishBranch")(function* (
     cwd: string,
     { refName, isRepo }: { readonly refName: string | null; readonly isRepo: boolean },
@@ -423,12 +456,23 @@ export const make = Effect.gen(function* () {
   ) {
     const previous = branches.get(cwd);
     if (previous && previous.observation > observation) return;
+    branchTouchedAt.set(cwd, wallClockNow());
     if (previous?.refName === refName && previous.isRepo === isRepo) {
+      branches.delete(cwd);
       branches.set(cwd, { ...previous, observation });
+      evictExcessBranches(cwd);
+      if (!detailedSubscribers.has(cwd) && !watchedHeadCwds.has(cwd)) {
+        scheduleIdleCacheEviction();
+      }
       return;
     }
     const revision = ++branchRevision;
+    branches.delete(cwd);
     branches.set(cwd, { refName, isRepo, revision, observation });
+    evictExcessBranches(cwd);
+    if (!detailedSubscribers.has(cwd) && !watchedHeadCwds.has(cwd)) {
+      scheduleIdleCacheEviction();
+    }
     noteActivity(cwd);
     yield* PubSub.publish(branchChangesPubSub, { cwd, refName, isRepo, revision });
   });
@@ -446,8 +490,15 @@ export const make = Effect.gen(function* () {
       () =>
         Effect.sync(() => {
           const remaining = (activeRemoteReads.get(cwd) ?? 1) - 1;
-          if (remaining === 0) activeRemoteReads.delete(cwd);
-          else activeRemoteReads.set(cwd, remaining);
+          if (remaining === 0) {
+            activeRemoteReads.delete(cwd);
+            if (!detailedSubscribers.has(cwd) && cacheTouchedAt.has(cwd)) {
+              cacheTouchedAt.set(cwd, wallClockNow());
+              scheduleIdleCacheEviction();
+            }
+          } else {
+            activeRemoteReads.set(cwd, remaining);
+          }
         }).pipe(Effect.andThen(trimCachedStatuses)),
     );
   const pollersRef = yield* SynchronizedRef.make(new Map<string, ActiveRemotePoller>());
@@ -467,6 +518,64 @@ export const make = Effect.gen(function* () {
     }
   >();
 
+  const runIdleCacheEviction = () => {
+    idleEvictionTimer = undefined;
+    if (broadcasterClosed) return;
+    const now = wallClockNow();
+    let nextExpiryDelayMs: number | undefined;
+    runSync(
+      Ref.update(cacheRef, (cache) => {
+        let changed = false;
+        let next = cache;
+        for (const candidate of cache.keys()) {
+          if (detailedSubscribers.has(candidate) || activeRemoteReads.has(candidate)) continue;
+          const touchedAt = cacheTouchedAt.get(candidate) ?? 0;
+          const remainingMs = touchedAt + VCS_STATUS_IDLE_TTL_MS - now;
+          if (remainingMs <= 0) {
+            if (!changed) {
+              next = new Map(cache);
+              changed = true;
+            }
+            next.delete(candidate);
+            cacheTouchedAt.delete(candidate);
+            localRefreshResults.delete(candidate);
+            upstreamReads.delete(candidate);
+          } else {
+            nextExpiryDelayMs =
+              nextExpiryDelayMs === undefined
+                ? remainingMs
+                : Math.min(nextExpiryDelayMs, remainingMs);
+          }
+        }
+        return next;
+      }),
+    );
+    for (const candidate of branches.keys()) {
+      if (detailedSubscribers.has(candidate) || watchedHeadCwds.has(candidate)) continue;
+      const touchedAt = branchTouchedAt.get(candidate) ?? 0;
+      const remainingMs = touchedAt + VCS_STATUS_IDLE_TTL_MS - now;
+      if (remainingMs <= 0) {
+        branches.delete(candidate);
+        branchTouchedAt.delete(candidate);
+      } else {
+        nextExpiryDelayMs =
+          nextExpiryDelayMs === undefined ? remainingMs : Math.min(nextExpiryDelayMs, remainingMs);
+      }
+    }
+    if (nextExpiryDelayMs !== undefined) {
+      // @effect-diagnostics-next-line globalTimers:off -- Single coalesced unref'd timer parks completely when idle cache is empty.
+      idleEvictionTimer = setTimeout(runIdleCacheEviction, Math.max(100, nextExpiryDelayMs));
+      idleEvictionTimer.unref();
+    }
+  };
+
+  const scheduleIdleCacheEviction = () => {
+    if (broadcasterClosed || idleEvictionTimer !== undefined) return;
+    // @effect-diagnostics-next-line globalTimers:off -- Single coalesced unref'd timer parks completely when idle cache is empty.
+    idleEvictionTimer = setTimeout(runIdleCacheEviction, VCS_STATUS_IDLE_TTL_MS);
+    idleEvictionTimer.unref();
+  };
+
   // Keep watched snapshots and remote operations coherent until their consumers finish.
   const evictExcessStatuses = (cache: Map<string, CachedVcsStatus>, retainedCwd?: string) => {
     for (const candidate of cache.keys()) {
@@ -478,6 +587,7 @@ export const make = Effect.gen(function* () {
       )
         continue;
       cache.delete(candidate);
+      cacheTouchedAt.delete(candidate);
       // A queued caller can read git again. Keep the monotonic request counter so it cannot
       // mistake an older result for a later request.
       localRefreshResults.delete(candidate);
@@ -494,6 +604,10 @@ export const make = Effect.gen(function* () {
     const next = new Map(cache);
     next.delete(cwd);
     next.set(cwd, status);
+    cacheTouchedAt.set(cwd, wallClockNow());
+    if (!detailedSubscribers.has(cwd) && !activeRemoteReads.has(cwd)) {
+      scheduleIdleCacheEviction();
+    }
     return evictExcessStatuses(next, cwd);
   };
 
@@ -989,6 +1103,23 @@ export const make = Effect.gen(function* () {
     const consecutiveFailuresRef = yield* Ref.make(0);
     const needsInitialRefreshRef = yield* Ref.make(refreshImmediately);
     const inputsAtLocalReadRef = yield* Ref.make<string | null>(null);
+    const nextPollIntervalFor = (activeInterval: Duration.Duration) =>
+      Ref.get(cacheRef).pipe(
+        Effect.map((cache) => {
+          const cached = cache.get(cwd);
+          const local = cached?.local?.value;
+          const remote = cached?.remote?.value;
+          if (
+            local !== undefined &&
+            (!local.isRepo ||
+              (!local.hasPrimaryRemote && remote?.hasUpstream !== true && remote?.pr == null))
+          ) {
+            return Duration.max(activeInterval, VCS_STATUS_NO_REMOTE_POLL_INTERVAL);
+          }
+          return activeInterval;
+        }),
+      );
+
     // `ticks` counts intervals since the last poll; `activity` is pollerActivity when it ended.
     const idleRef = yield* Ref.make({ streak: 0, ticks: 0, activity: 0 });
     const activity = { changes: 0 };
@@ -999,7 +1130,7 @@ export const make = Effect.gen(function* () {
         : configuredInterval;
       const needsInitialRefresh = yield* Ref.get(needsInitialRefreshRef);
       if (Duration.isZero(configuredInterval) && !needsInitialRefresh) {
-        return activeInterval;
+        return yield* nextPollIntervalFor(activeInterval);
       }
 
       const idle = yield* Ref.updateAndGet(idleRef, (state) => ({
@@ -1017,7 +1148,7 @@ export const make = Effect.gen(function* () {
         activity.changes === idle.activity &&
         idle.ticks < Math.min(2 ** idle.streak, maxIdleTicks)
       ) {
-        return activeInterval;
+        return yield* nextPollIntervalFor(activeInterval);
       }
 
       const demandCwds = yield* Ref.get(demandCwdsRef);
@@ -1033,7 +1164,7 @@ export const make = Effect.gen(function* () {
           { concurrency: "unbounded" },
         )).some(Boolean);
       if (!shouldRun) {
-        return activeInterval;
+        return yield* nextPollIntervalFor(activeInterval);
       }
 
       const exit = yield* refreshRemoteStatus(cwd, {
@@ -1050,7 +1181,7 @@ export const make = Effect.gen(function* () {
           ticks: 0,
           activity: changes,
         });
-        return activeInterval;
+        return yield* nextPollIntervalFor(activeInterval);
       }
       yield* Ref.set(idleRef, { streak: 0, ticks: 0, activity: changes });
 
@@ -1075,11 +1206,10 @@ export const make = Effect.gen(function* () {
 
     if (!refreshImmediately) {
       const configuredInterval = yield* automaticFetchInterval;
-      yield* Effect.sleep(
-        Duration.isZero(configuredInterval)
-          ? DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL
-          : configuredInterval,
-      );
+      const activeInterval = Duration.isZero(configuredInterval)
+        ? DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL
+        : configuredInterval;
+      yield* Effect.sleep(yield* nextPollIntervalFor(activeInterval));
     }
 
     pollerActivity.set(cwd, activity);
@@ -1499,6 +1629,7 @@ export const make = Effect.gen(function* () {
           watching,
           subscriberCount: (existing?.subscriberCount ?? 0) + 1,
         });
+        watchedHeadCwds.add(cwd);
         return [ready, nextWatchers] as const;
       });
     });
@@ -1517,9 +1648,15 @@ export const make = Effect.gen(function* () {
         return [null, nextWatchers] as const;
       }
       nextWatchers.delete(cwd);
+      watchedHeadCwds.delete(cwd);
       // In this step, so a watch that registers next for cwd cannot lose its generation.
       if (branchConfirmedUnder.get(cwd) === existing.fiber) branchConfirmedUnder.delete(cwd);
       headGenerations.delete(cwd);
+      if (branches.has(cwd)) {
+        branchTouchedAt.set(cwd, wallClockNow());
+        evictExcessBranches();
+        scheduleIdleCacheEviction();
+      }
       return [existing.fiber, nextWatchers] as const;
     });
     if (watcherToInterrupt) {
@@ -1540,8 +1677,16 @@ export const make = Effect.gen(function* () {
           () =>
             Effect.sync(() => {
               const remaining = (detailedSubscribers.get(cwd) ?? 1) - 1;
-              if (remaining === 0) detailedSubscribers.delete(cwd);
-              else detailedSubscribers.set(cwd, remaining);
+              if (remaining === 0) {
+                detailedSubscribers.delete(cwd);
+                const now = wallClockNow();
+                if (cacheTouchedAt.has(cwd)) cacheTouchedAt.set(cwd, now);
+                if (branches.has(cwd)) branchTouchedAt.set(cwd, now);
+                evictExcessBranches();
+                scheduleIdleCacheEviction();
+              } else {
+                detailedSubscribers.set(cwd, remaining);
+              }
             }).pipe(Effect.andThen(trimCachedStatuses)),
         );
         if (input.includeRemote !== false) yield* acquireBranchChangesDemand(cwd);

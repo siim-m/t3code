@@ -484,7 +484,7 @@ export interface ThreadManagementServiceShape {
   readonly getShellSnapshot: (
     options?: Pick<
       ShellSnapshotOptions,
-      "location" | "projectId" | "unsettledOnly" | "worktreePath" | "threadIds"
+      "location" | "projectId" | "unsettledOnly" | "worktreePath" | "threadIds" | "includeSequence"
     >,
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
   readonly listActiveSubagentThreadIds: Orchestrator.OrchestratorV2["Service"]["listActiveSubagentThreadIds"];
@@ -494,7 +494,12 @@ export interface ThreadManagementServiceShape {
   readonly readShellSnapshot: (
     options?: Pick<
       ShellSnapshotOptions,
-      "location" | "familyOf" | "worktreePath" | "insideWorktreePath" | "threadIds"
+      | "location"
+      | "familyOf"
+      | "worktreePath"
+      | "insideWorktreePath"
+      | "threadIds"
+      | "includeSequence"
     >,
   ) => Effect.Effect<
     Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>,
