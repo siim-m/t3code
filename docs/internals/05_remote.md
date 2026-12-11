@@ -18,6 +18,9 @@ execution model.
   and never let a token paired over HTTPS downgrade to plain HTTP.
 - Pull request routing trust covers the saved route set: adding or changing a route revokes trust;
   reordering does not.
+- Act-as-me routing pins each request to the destination's own account (`expectedAccountId`), so
+  the server's guard refuses it after a sign-in switch, and an action routed there never falls back
+  to another account.
 
 ## Peer links
 

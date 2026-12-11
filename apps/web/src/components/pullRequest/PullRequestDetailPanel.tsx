@@ -96,6 +96,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   PullRequestChecksStatusLine,
   PullRequestDetailHeaderBody,
+  PullRequestActorBadge,
   PullRequestPrivateBadge,
   PullRequestDetailTabBar,
 } from "./PullRequestDetailLayout";
@@ -1775,6 +1776,7 @@ export function PullRequestDetailPanel({
           {detail ? (
             <>
               {detail.visibility === "private" ? <PullRequestPrivateBadge /> : null}
+              <PullRequestActorBadge environmentId={environmentId} reference={reference} />
               {context === "page" ? (
                 <PullRequestThreadLinks
                   display="count"

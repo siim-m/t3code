@@ -66,7 +66,7 @@ import {
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import { executeAtomQuery, queryPersistenceKey } from "./runtime.ts";
 import { EnvironmentQueryStore } from "./queryPersistence.ts";
-import { createPullRequestRouter } from "./pullRequestRouting.ts";
+import { createPullRequestRouter, resolvePullRequestActor } from "./pullRequestRouting.ts";
 import { PullRequestRoutingPermissions } from "../connection/pullRequestRoutingPermissions.ts";
 
 const trustedRouting = {
@@ -253,6 +253,140 @@ it.effect.each([
         expect(calls).toContain("origin:invalidate");
         expect(inputs).toEqual([{ ...input, expectedAccountId: "123" }]);
       }
+    }
+  }),
+);
+
+it.effect.each([
+  "acts with the act-as-me environment's own account",
+  "never falls back to another account once acting as me",
+  "keeps the origin's account where the act-as-me environment cannot act",
+  "keeps the origin's account where the origin shares only reads",
+  "reads as me ahead of a local origin",
+] as const)("%s", (scenario) =>
+  Effect.gen(function* () {
+    const readOnlyOrigin =
+      scenario === "keeps the origin's account where the origin shares only reads";
+    const cannotAct =
+      scenario === "keeps the origin's account where the act-as-me environment cannot act" ||
+      readOnlyOrigin;
+    const rejected = scenario === "never falls back to another account once acting as me";
+    const reading = scenario === "reads as me ahead of a local origin";
+    const calls: string[] = [];
+    const inputs: unknown[] = [];
+    const rejection = new PullRequestOperationError({
+      operation: "routeIdentity",
+      detail: "The signed-in account could not be verified before starting the operation.",
+    });
+    const clientFor = (local: boolean) => {
+      const name = local ? "me" : "origin";
+      return {
+        [WS_METHODS.pullRequestsRouting]: (input: unknown) =>
+          Effect.gen(function* () {
+            calls.push(`${name}:identity`);
+            if (local) {
+              expect(input).toEqual({
+                projectId: ProjectId.make("project-1"),
+                host: "github.com",
+                repository: "acme/web",
+                number: 7,
+              });
+              if (cannotAct && !readOnlyOrigin) return yield* rejection;
+            }
+            return {
+              host: "github.com",
+              provider: "github",
+              viewer: local ? "maria" : "t3-agent[bot]",
+              accountId: local ? "123" : "999",
+              projectTitle: local ? "Web on my Mac" : "Web",
+              workspaceRoot: local ? "/Users/maria/web" : "/srv/web",
+            };
+          }),
+        [WS_METHODS.pullRequestsRunAction]: (input: unknown) =>
+          Effect.gen(function* () {
+            calls.push(`${name}:mutation`);
+            inputs.push(input);
+            if (local && rejected) return yield* rejection;
+          }),
+        [WS_METHODS.pullRequestsSummary]: () =>
+          Effect.sync(() => {
+            calls.push(`${name}:read`);
+            return null;
+          }),
+      } as unknown as WsRpcProtocolClient;
+    };
+    const { environmentRegistry, supervisor } = yield* makeTestRuntime(
+      clientFor(false),
+      clientFor(true),
+      reading,
+    );
+    const input = {
+      projectId: ProjectId.make("project-1"),
+      repository: "acme/web",
+      number: 7,
+    };
+    const provide = <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        EnvironmentRegistry.EnvironmentRegistry | EnvironmentSupervisor.EnvironmentSupervisor
+      >,
+    ) =>
+      effect.pipe(
+        Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+        Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+        Effect.provideService(PullRequestRoutingPermissions, {
+          ...trustedRouting,
+          get: (entry) =>
+            Effect.succeed(
+              entry.target.environmentId === "local-environment"
+                ? "act-as-me"
+                : readOnlyOrigin
+                  ? "read"
+                  : "read-write",
+            ),
+        }),
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+    const route = createPullRequestRouter();
+    const result = yield* provide(
+      reading
+        ? route(WS_METHODS.pullRequestsSummary, input)
+        : route(WS_METHODS.pullRequestsRunAction, { ...input, action: "merge" as const }),
+    ).pipe(Effect.result);
+    const actor = yield* provide(resolvePullRequestActor(input));
+    const mutations = calls.filter((call) => call.endsWith(":mutation"));
+
+    if (reading) {
+      expect(result._tag).toBe("Success");
+      expect(calls.filter((call) => call.endsWith(":read"))).toEqual(["me:read"]);
+    } else if (rejected) {
+      expect(result).toMatchObject({ _tag: "Failure", failure: rejection });
+      expect(mutations).toEqual(["me:mutation"]);
+    } else if (cannotAct) {
+      expect(result._tag).toBe("Success");
+      expect(mutations).toEqual(["origin:mutation"]);
+      expect(inputs).toEqual([
+        readOnlyOrigin
+          ? { ...input, action: "merge" }
+          : { ...input, action: "merge", host: "github.com", expectedAccountId: "999" },
+      ]);
+      expect(actor).toEqual({
+        environmentId: "local-environment",
+        viewer: "t3-agent[bot]",
+        actingAsMe: false,
+      });
+    } else {
+      expect(result._tag).toBe("Success");
+      expect(mutations).toEqual(["me:mutation"]);
+      expect(inputs).toEqual([
+        { ...input, action: "merge", host: "github.com", expectedAccountId: "123" },
+      ]);
+      expect(actor).toEqual({
+        environmentId: "local-environment",
+        viewer: "maria",
+        actingAsMe: true,
+      });
     }
   }),
 );

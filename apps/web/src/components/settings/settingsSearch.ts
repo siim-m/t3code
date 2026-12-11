@@ -1648,7 +1648,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Pull request sharing"),
     to: "/settings/connections",
     searchTerms: [
-      `pull request routing trusted environments shared credentials permissions read actions source control ${SOURCE_CONTROL_HOST_LABELS}`,
+      `pull request routing trusted environments shared credentials permissions read actions act as me merge as myself bot account identity source control ${SOURCE_CONTROL_HOST_LABELS}`,
     ],
   },
   {

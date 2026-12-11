@@ -60,6 +60,8 @@ Turn on **Settings → Source control & issues → Review guides** to add a **Gu
 
 Disabled by default. In **Settings → Environments → Pull request sharing** (**Pull request routing** on mobile), opt in trusted environments to **Read PRs** or **Read and act** so review reads/actions can route through another connected environment signed into the same account on the same host (credentials never leave their machines). Enable on both source and target environments; only grant **Read and act** to environments you control.
 
+**Act as me** is for a server signed in as another account, such as a bot or GitHub App: set your own machine (for example your laptop) to **Act as me** and the server to **Read and act**, and the PRs you open there are read and acted on with your machine's sign-in, so Merge and Approve go out as you. Agents on the server keep its sign-in. Only one environment can act as you per device, and it needs the repository as a project. The PR header shows the account you act as, and warns when your machine can't act on that PR and the server's account would be used instead.
+
 ## Linked pull requests and watching
 
 Threads can link multiple PRs (even across repos on the same host). Creating a PR via Git actions, `gh pr create`, `glab mr create`, or an agent's `link_pull_request` links it automatically; manage links from **Linked items** or the command palette.

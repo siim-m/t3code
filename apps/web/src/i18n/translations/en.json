@@ -23007,5 +23007,16 @@
   "906ff163a619191c": "Use a pairing code instead",
   "fd57ce952a2aa416": "optional",
   "22061727f95c9104": "Gate script",
-  "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0."
+  "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0.",
+  "79240196b1955b1b": "Act as me",
+  "4c37e44647657873": [["machines"], " acts as me"],
+  "19f4790b6f421369": "Act as me reads and acts with that machine's own sign-in on PRs from the other machines enabled here, even ones signed in as another account, such as a bot. Agents keep theirs.",
+  "2fdf9a4e45299541": ["Reads and actions here use ", ["login"], " from ", ["machine"]],
+  "7ba0c3c6d98545f0": [
+    "Actions here use ",
+    ["login"],
+    " because ",
+    ["machine"],
+    " cannot act as you on this pull request"
+  ]
 }

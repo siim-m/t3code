@@ -12,12 +12,24 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
 
-export const PullRequestRoutingPermission = Schema.Literals(["off", "read", "read-write"]);
+/**
+ * `act-as-me` is `read-write` that answers with its own sign-in, whichever account the other
+ * environment uses, so this device reads and acts as me. One environment at most.
+ */
+export const PullRequestRoutingPermission = Schema.Literals([
+  "off",
+  "read",
+  "read-write",
+  "act-as-me",
+]);
 export type PullRequestRoutingPermission = typeof PullRequestRoutingPermission.Type;
+// Grants keep their original levels, with `actAsMe` beside them: clients that predate it share
+// this storage, ignore the flag, and would reject the whole document over a new level.
 export const StoredPullRequestRoutingPermission = Schema.Struct({
   environmentId: EnvironmentId,
   connectionKey: Schema.String,
-  permission: PullRequestRoutingPermission,
+  permission: Schema.Literals(["off", "read", "read-write"]),
+  actAsMe: Schema.optionalKey(Schema.Literal(true)),
 });
 export type StoredPullRequestRoutingPermission = typeof StoredPullRequestRoutingPermission.Type;
 
@@ -82,9 +94,37 @@ export function pullRequestRoutingPermissionFor(
   permissions: ReadonlyArray<StoredPullRequestRoutingPermission>,
 ): PullRequestRoutingPermission {
   const key = pullRequestRoutingConnectionKey(entry);
-  return key === null
-    ? "off"
-    : (permissions.find((permission) => permission.connectionKey === key)?.permission ?? "off");
+  const grant =
+    key === null ? undefined : permissions.find((permission) => permission.connectionKey === key);
+  return grant === undefined ? "off" : grant.actAsMe === true ? "act-as-me" : grant.permission;
+}
+
+/**
+ * The grants once `entry` holds `permission`, or null when it has no saved endpoint to bind
+ * trust to. Acting as me moves rather than multiplies: the previous holder keeps read and act.
+ */
+export function grantPullRequestRoutingPermission(
+  grants: ReadonlyArray<StoredPullRequestRoutingPermission>,
+  entry: ConnectionCatalogEntry,
+  permission: PullRequestRoutingPermission,
+): ReadonlyArray<StoredPullRequestRoutingPermission> | null {
+  const connectionKey = pullRequestRoutingConnectionKey(entry);
+  if (connectionKey === null) return null;
+  const { environmentId } = entry.target;
+  const others = grants
+    .filter((grant) => grant.environmentId !== environmentId)
+    .map((grant) => {
+      if (permission !== "act-as-me" || grant.actAsMe !== true) return grant;
+      const { actAsMe: _actAsMe, ...demoted } = grant;
+      return demoted;
+    });
+  if (permission === "off") return others;
+  return [
+    ...others,
+    permission === "act-as-me"
+      ? { environmentId, connectionKey, permission: "read-write", actAsMe: true }
+      : { environmentId, connectionKey, permission },
+  ];
 }
 
 export class PullRequestRoutingPermissions extends Context.Reference<{
@@ -146,8 +186,7 @@ export const makePullRequestRoutingPermissions = Effect.fn("makePullRequestRouti
       }),
       changes: SubscriptionRef.changes(state),
       set: Effect.fn("PullRequestRoutingPermissions.set")(function (entry, permission) {
-        const connectionKey = pullRequestRoutingConnectionKey(entry);
-        if (connectionKey === null)
+        if (pullRequestRoutingConnectionKey(entry) === null)
           return Effect.fail(
             new ConnectionBlockedError({
               reason: "configuration",
@@ -156,12 +195,9 @@ export const makePullRequestRoutingPermissions = Effect.fn("makePullRequestRouti
               ),
             }),
           );
-        return update((current) => [
-          ...current.filter((value) => value.environmentId !== entry.target.environmentId),
-          ...(permission === "off"
-            ? []
-            : [{ environmentId: entry.target.environmentId, connectionKey, permission }]),
-        ]);
+        return update(
+          (current) => grantPullRequestRoutingPermission(current, entry, permission) ?? current,
+        );
       }),
       forget: Effect.fn("PullRequestRoutingPermissions.forget")(function (environmentId) {
         return update((current) =>

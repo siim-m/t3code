@@ -223,6 +223,12 @@ describe("browser GitHub routing permissions", () => {
       yield* second.forget(entry.target.environmentId);
       expect(yield* first.get(entry)).toBe("off");
       expect(yield* first.get(other)).toBe("read");
+
+      yield* first.set(entry, "act-as-me");
+      yield* second.set(other, "act-as-me");
+      expect(yield* first.get(entry)).toBe("read-write");
+      expect(yield* first.get(other)).toBe("act-as-me");
+      yield* first.forget(entry.target.environmentId);
       vi.spyOn(localStorage, "setItem").mockImplementation(() => {
         throw new Error("Storage unavailable");
       });

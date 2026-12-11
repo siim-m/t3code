@@ -23377,5 +23377,16 @@
   "906ff163a619191c": "Stattdessen einen Kopplungscode verwenden",
   "fd57ce952a2aa416": "optional",
   "22061727f95c9104": "Gate-Skript",
-  "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet."
+  "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
+  "79240196b1955b1b": "Als ich handeln",
+  "4c37e44647657873": [["machines"], ": handelt als ich"],
+  "19f4790b6f421369": "„Als ich handeln“ liest und handelt bei PRs der anderen hier aktivierten Rechner mit der eigenen Anmeldung dieses Rechners, auch wenn diese mit einem anderen Konto angemeldet sind, etwa einem Bot. Agenten behalten ihre eigene.",
+  "2fdf9a4e45299541": ["Lesen und Aktionen hier nutzen ", ["login"], " von ", ["machine"]],
+  "7ba0c3c6d98545f0": [
+    "Aktionen hier nutzen ",
+    ["login"],
+    ", weil ",
+    ["machine"],
+    " bei diesem Pull Request nicht als du handeln kann"
+  ]
 }

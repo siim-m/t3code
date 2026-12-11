@@ -14177,5 +14177,15 @@
   "8b02d3cdb4d6ac64": "Starte T3 Code dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
   "c582e63ceef6b938": "Gate-Skript (optional)",
   "88ce790ab2ad728f": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
-  "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet."
+  "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
+  "79240196b1955b1b": "Als ich handeln",
+  "ad19dac24d57a1cb": "Lesen und handeln mit der eigenen Anmeldung dieser Umgebung, auch bei PRs aus Umgebungen, die mit einem anderen Konto angemeldet sind. Jeweils nur eine Umgebung.",
+  "da9f9703e14cfa8a": ["Handelt als @", ["login"], " von ", ["machine"]],
+  "8823b71779913cc2": [
+    "Aktionen hier nutzen @",
+    ["login"],
+    ", weil ",
+    ["machine"],
+    " bei diesem Pull Request nicht als du handeln kann"
+  ]
 }

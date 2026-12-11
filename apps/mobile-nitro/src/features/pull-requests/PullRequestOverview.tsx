@@ -10,6 +10,7 @@ import type {
   PullRequestSummary,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { AsyncResult } from "effect/reactivity";
 import { createContext, memo, useContext, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
@@ -17,6 +18,7 @@ import { msg, select, plural, part } from "gt-i18n";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { commandError, pullRequests } from "../../state/forge.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -541,6 +543,13 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
   const [selectedMethod, setSelectedMethod] = useState<PullRequestMergeMethod | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const actor = AsyncResult.getOrElse(
+    useAtomValue(pullRequests.actor(pullRequestTarget(params))),
+    () => null,
+  );
+  const actorMachine = useAtomValue(
+    environmentPresentations.presentationAtom(actor?.environmentId ?? params.environmentId),
+  )?.entry.target.label;
   const methods = allowedMergeMethods(pr);
   const projectDefault = serverSettings
     ? resolveProjectSettings(serverSettings, params.projectId).settings.pullRequestMergeMethod
@@ -880,6 +889,22 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
       {permissions.connected && status === null && reason !== null ? (
         <Text fontSize={12} color={theme.secondary} numberOfLines={0} layout={{ paddingLeft: 4 }}>
           {reason}
+        </Text>
+      ) : null}
+      {actor !== null && status?.final !== true ? (
+        <Text
+          fontSize={12}
+          color={actor.actingAsMe ? theme.secondary : theme.warningForeground}
+          numberOfLines={0}
+          layout={{ paddingLeft: 4 }}
+        >
+          {actor.actingAsMe
+            ? m(
+                msg`Acting as @${{ login: actor.viewer }} from ${{ machine: actorMachine ?? actor.environmentId }}`,
+              )
+            : m(
+                msg`Actions here use @${{ login: actor.viewer }} because ${{ machine: actorMachine ?? actor.environmentId }} cannot act as you on this pull request`,
+              )}
         </Text>
       ) : null}
       {stack.error !== null && stack.supportsStackActions ? (

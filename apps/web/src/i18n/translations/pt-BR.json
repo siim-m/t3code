@@ -23315,5 +23315,16 @@
   "906ff163a619191c": "Usar um código de pareamento em vez disso",
   "fd57ce952a2aa416": "opcional",
   "22061727f95c9104": "Script de verificação",
-  "b751a2090c6d9411": "Executa antes de cada execução agendada. O agente só começa se o script terminar com 0."
+  "b751a2090c6d9411": "Executa antes de cada execução agendada. O agente só começa se o script terminar com 0.",
+  "79240196b1955b1b": "Agir como eu",
+  "4c37e44647657873": [["machines"], ": age como eu"],
+  "19f4790b6f421369": "\"Agir como eu\" lê e age com o login próprio dessa máquina nos PRs das outras máquinas ativadas aqui, mesmo as conectadas com outra conta, como um bot. Os agentes mantêm o deles.",
+  "2fdf9a4e45299541": ["Leituras e ações aqui usam ", ["login"], " de ", ["machine"]],
+  "7ba0c3c6d98545f0": [
+    "Ações aqui usam ",
+    ["login"],
+    " porque ",
+    ["machine"],
+    " não pode agir como você neste pull request"
+  ]
 }

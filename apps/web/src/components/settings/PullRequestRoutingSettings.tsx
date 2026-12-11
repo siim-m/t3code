@@ -22,9 +22,11 @@ const options: ReadonlyArray<{ value: PullRequestRoutingPermission; label: strin
   { value: "off", label: msg({ context: "pull request routing permission" })`Off` },
   { value: "read", label: msg("Read PRs") },
   { value: "read-write", label: msg("Read and act") },
+  { value: "act-as-me", label: msg("Act as me") },
 ];
 
 const summaryLabels = {
+  "act-as-me": ({ machines }: { machines: string }) => msg`${{ machines }} acts as me`,
   "read-write": ({ machines }: { machines: string }) => msg`${{ machines }} read and act`,
   read: ({ machines }: { machines: string }) => msg`${{ machines }} read PRs`,
 } as const;
@@ -36,7 +38,7 @@ function summarizePullRequestRouting(
   }>,
   resolve: MessageResolver,
 ): string | null {
-  const groups = (["read-write", "read"] as const).flatMap((permission) => {
+  const groups = (["act-as-me", "read-write", "read"] as const).flatMap((permission) => {
     const labels = entries.filter((entry) => entry.permission === permission);
     return labels.length === 0
       ? []
@@ -87,6 +89,10 @@ export function PullRequestRoutingSettings({
           Machines you trust here can read PR data through each other's source control access.
           Enable both machines. Read and act may use broader permissions than the machine that owns
           them. This applies only to this device.
+        </T>{" "}
+        <T>
+          Act as me reads and acts with that machine's own sign-in on PRs from the other machines
+          enabled here, even ones signed in as another account, such as a bot. Agents keep theirs.
         </T>
       </p>
       {environments.map((environment) => (

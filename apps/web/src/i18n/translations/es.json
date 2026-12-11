@@ -23307,5 +23307,16 @@
   "906ff163a619191c": "Usar un código de emparejamiento en su lugar",
   "fd57ce952a2aa416": "opcional",
   "22061727f95c9104": "Script de control",
-  "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0."
+  "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
+  "79240196b1955b1b": "Actuar como yo",
+  "4c37e44647657873": [["machines"], " actúa como yo"],
+  "19f4790b6f421369": "Actuar como yo lee y actúa con el inicio de sesión propio de esa máquina en los PR de las demás máquinas activadas aquí, incluso las que usan otra cuenta, como un bot. Los agentes conservan el suyo.",
+  "2fdf9a4e45299541": ["Las lecturas y acciones aquí usan ", ["login"], " desde ", ["machine"]],
+  "7ba0c3c6d98545f0": [
+    "Las acciones aquí usan ",
+    ["login"],
+    " porque ",
+    ["machine"],
+    " no puede actuar como tú en esta pull request"
+  ]
 }

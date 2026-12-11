@@ -14,6 +14,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { SplitButton } from "../../components/ui/SplitButton";
 import { useEnvironmentServerConfig } from "../../state/entities";
+import { useEnvironmentPresentation } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -58,6 +60,9 @@ export function PullRequestMergeControls(props: {
   const runAction = useAtomCommand(composerPullRequests.runAction, { reportFailure: false });
   const refreshDetail = useAtomRefresh(composerPullRequests.detail(target));
   const refreshActivity = useAtomRefresh(composerPullRequests.activity(target));
+  const actor = useEnvironmentQuery(composerPullRequests.actor(target)).data;
+  const actorMachine = useEnvironmentPresentation(actor?.environmentId ?? null).presentation?.entry
+    .target.label;
   const [selectedMethod, setSelectedMethod] = useState<PullRequestMergeMethod | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -400,6 +405,19 @@ export function PullRequestMergeControls(props: {
       />
       {permissions.connected && !status && reason ? (
         <Text className="px-1 text-xs text-foreground-muted">{reason}</Text>
+      ) : null}
+      {actor && !status?.final ? (
+        <Text
+          className={
+            actor.actingAsMe
+              ? "px-1 text-xs text-foreground-muted"
+              : "px-1 text-xs text-warning-foreground"
+          }
+        >
+          {actor.actingAsMe
+            ? gt`Acting as @${{ login: actor.viewer }} from ${{ machine: actorMachine ?? actor.environmentId }}`
+            : gt`Actions here use @${{ login: actor.viewer }} because ${{ machine: actorMachine ?? actor.environmentId }} cannot act as you on this pull request`}
+        </Text>
       ) : null}
       {stack.error && stack.supportsStackActions ? (
         <Button label={gt`Retry stack lookup`} tone="text" onPress={stack.refresh} />

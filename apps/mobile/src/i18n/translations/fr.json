@@ -14184,5 +14184,15 @@
   "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
   "c582e63ceef6b938": "Script de contrôle (facultatif)",
   "88ce790ab2ad728f": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
-  "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0."
+  "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
+  "79240196b1955b1b": "Agir en mon nom",
+  "ad19dac24d57a1cb": "Lit et agit avec la connexion propre à cet environnement, même sur les PR d’environnements connectés avec un autre compte. Un seul environnement à la fois.",
+  "da9f9703e14cfa8a": ["Agit en tant que @", ["login"], " depuis ", ["machine"]],
+  "8823b71779913cc2": [
+    "Les actions ici utilisent @",
+    ["login"],
+    " car ",
+    ["machine"],
+    " ne peut pas agir en votre nom sur cette pull request"
+  ]
 }

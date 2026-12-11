@@ -30,7 +30,7 @@ import {
   ProfileStore,
   PullRequestRoutingPermissions,
   StoredPullRequestRoutingPermission,
-  pullRequestRoutingConnectionKey,
+  grantPullRequestRoutingPermission,
   pullRequestRoutingPermissionFor,
 } from "@t3tools/client-runtime/connection";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
@@ -733,21 +733,23 @@ export function makeBrowserPullRequestRoutingPermissions(
       ).pipe(Effect.asVoid),
     ),
     set: Effect.fn("PullRequestRoutingPermissions.set")(function* (entry, permission) {
-      const connectionKey = pullRequestRoutingConnectionKey(entry);
-      if (connectionKey === null)
+      const current = readAll();
+      const next = grantPullRequestRoutingPermission(current, entry, permission);
+      if (next === null)
         return yield* new ConnectionBlockedError({
           reason: "configuration",
           detail: m(msg("This environment does not have a saved connection endpoint.")),
         });
-      return yield* write(
-        entry.target.environmentId,
-        permission === "off"
-          ? null
-          : {
-              environmentId: entry.target.environmentId,
-              connectionKey,
-              permission,
-            },
+      const before = new Map(current.map((grant) => [grant.environmentId, grant]));
+      const after = new Map(next.map((grant) => [grant.environmentId, grant]));
+      // Untouched grants keep their object, so only the target and a demoted holder are written.
+      yield* Effect.forEach(
+        new Set([...before.keys(), ...after.keys()]),
+        (environmentId) =>
+          before.get(environmentId) === after.get(environmentId)
+            ? Effect.void
+            : write(environmentId, after.get(environmentId) ?? null),
+        { discard: true },
       );
     }),
     forget: Effect.fn("PullRequestRoutingPermissions.forget")(function (environmentId) {

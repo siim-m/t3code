@@ -1,8 +1,12 @@
+import type { EnvironmentId, PullRequestRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, FileDiffIcon, LockIcon } from "lucide-react";
+import { ArrowLeftIcon, FileDiffIcon, LockIcon, UserRoundIcon } from "lucide-react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { useEnvironmentPresentation } from "~/state/presentation";
+import { pullRequestEnvironment } from "~/state/pullRequests";
+import { useEnvironmentQueryData } from "~/state/query";
 
 import { Badge } from "../ui/badge";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -29,6 +33,47 @@ export function PullRequestPrivateBadge() {
         {gt`Private`}
       </span>
     </Badge>
+  );
+}
+
+/** Who this device reads and acts as here, shown only once an environment acts as me. */
+export function PullRequestActorBadge({
+  environmentId,
+  reference,
+}: {
+  environmentId: EnvironmentId;
+  reference: PullRequestRef;
+}) {
+  const gt = useGT();
+  const actor = useEnvironmentQueryData(
+    pullRequestEnvironment.actor({ environmentId, input: reference }),
+  );
+  const { presentation } = useEnvironmentPresentation(actor?.environmentId ?? null);
+  if (actor === null) return null;
+  const login = `@${actor.viewer}`;
+  const machine = presentation?.entry.target.label ?? actor.environmentId;
+  const label = actor.actingAsMe
+    ? gt`Reads and actions here use ${{ login }} from ${{ machine }}`
+    : gt`Actions here use ${{ login }} because ${{ machine }} cannot act as you on this pull request`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Badge
+          size="control"
+          variant={actor.actingAsMe ? "outline" : "warning"}
+          role="img"
+          aria-label={label}
+        >
+          <span
+            className={cn("flex items-center gap-1", actor.actingAsMe && "text-muted-foreground")}
+          >
+            <UserRoundIcon className="size-3.5" />
+            <span className="max-w-32 truncate @max-[35rem]/pr-header:hidden">{login}</span>
+          </span>
+        </Badge>
+      }
+      label={label}
+    />
   );
 }
 

@@ -39,6 +39,13 @@ const options: ReadonlyArray<{
       "Actions may use broader source control permissions than the original environment.",
     ),
   },
+  {
+    value: "act-as-me",
+    label: msg("Act as me"),
+    description: msg(
+      "Read and act with this environment's own sign-in, even on PRs from environments signed in as another account. One environment at a time.",
+    ),
+  },
 ];
 
 export function PullRequestRoutingSettings() {

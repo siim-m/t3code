@@ -63,7 +63,8 @@ import {
 } from "./runtime.ts";
 import { subscribeDynamicWithSession } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { createPullRequestRouter } from "./pullRequestRouting.ts";
+import { createPullRequestRouter, resolvePullRequestActor } from "./pullRequestRouting.ts";
+import { PullRequestRoutingPermissions } from "../connection/pullRequestRoutingPermissions.ts";
 import { resendAfterSocketLoss } from "../operations/commands.ts";
 import * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -1569,6 +1570,13 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     onServingProject: (environmentId, reference, projectId) =>
       recordServingProject(refreshes, environmentId, reference, projectId),
   });
+  const routingGrants = runtime
+    .atom(
+      Stream.unwrap(
+        PullRequestRoutingPermissions.pipe(Effect.map((permissions) => permissions.changes)),
+      ),
+    )
+    .pipe(Atom.withLabel("environment-data:pull-requests:routing-grants"));
   const serialPerEnvironment = {
     mode: "serial",
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
@@ -2003,6 +2011,13 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     }),
     detail,
     detailReadVersion,
+    /** Who this device reads and acts as on a pull request; null unless an environment acts as me. */
+    actor: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:pull-requests:actor",
+      staleTimeMs: 60_000,
+      execute: (input: PullRequestRef) => resolvePullRequestActor(input),
+      refreshTrigger: () => routingGrants,
+    }),
     preview,
     previewCard,
     checks,
