@@ -96,7 +96,10 @@ export function pullRequestRoutingPermissionFor(
   const key = pullRequestRoutingConnectionKey(entry);
   const grant =
     key === null ? undefined : permissions.find((permission) => permission.connectionKey === key);
-  return grant === undefined ? "off" : grant.actAsMe === true ? "act-as-me" : grant.permission;
+  if (grant === undefined) return "off";
+  return grant.actAsMe === true && grant.permission === "read-write"
+    ? "act-as-me"
+    : grant.permission;
 }
 
 /**

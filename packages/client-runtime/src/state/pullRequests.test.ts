@@ -7,6 +7,7 @@ import {
   IssueTrackerKind,
   ProjectId,
   PullRequestOperationError,
+  PullRequestUnavailableError,
   SourceControlProviderKind,
   WS_METHODS,
   type AuthSessionState,
@@ -257,21 +258,69 @@ it.effect.each([
   }),
 );
 
+const ME = EnvironmentId.make("local-environment");
+
 it.effect.each([
-  "acts with the act-as-me environment's own account",
-  "never falls back to another account once acting as me",
-  "keeps the origin's account where the act-as-me environment cannot act",
-  "keeps the origin's account where the origin shares only reads",
-  "reads as me ahead of a local origin",
-] as const)("%s", (scenario) =>
+  {
+    name: "acts with my environment's own account",
+    sent: ["me:mutation"],
+    pinnedTo: "123",
+    actor: { status: "me", environmentId: ME, viewer: "maria" },
+  },
+  {
+    name: "never falls back to another account once an action reached me",
+    mutation: "rejected",
+    sent: ["me:mutation"],
+    pinnedTo: "123",
+    fails: "PullRequestOperationError",
+    actor: { status: "me", environmentId: ME, viewer: "maria" },
+  },
+  {
+    name: "sends nothing while my account cannot be confirmed",
+    answer: "unconfirmed",
+    sent: [],
+    fails: "EnvironmentRpcUnavailableError",
+    actor: { status: "blocked", environmentId: ME },
+  },
+  {
+    name: "sends nothing while my environment is disconnected",
+    disconnected: true,
+    sent: [],
+    fails: "EnvironmentRpcUnavailableError",
+    actor: { status: "blocked", environmentId: ME },
+  },
+  {
+    name: "uses the origin's account where my environment lacks the repository",
+    answer: "unavailable",
+    sent: ["origin:mutation"],
+    pinnedTo: "999",
+    actor: { status: "origin", environmentId: ME, viewer: "t3-agent[bot]" },
+  },
+  {
+    name: "leaves an origin that shares only reads on its own account",
+    originGrant: "read",
+    sent: ["origin:mutation"],
+    actor: null,
+  },
+  {
+    name: "reads as me ahead of a local origin",
+    reading: true,
+    sent: ["me:read"],
+    actor: { status: "me", environmentId: ME, viewer: "maria" },
+  },
+] as const satisfies ReadonlyArray<{
+  name: string;
+  originGrant?: "read";
+  answer?: "unconfirmed" | "unavailable";
+  mutation?: "rejected";
+  disconnected?: boolean;
+  reading?: boolean;
+  sent: ReadonlyArray<string>;
+  pinnedTo?: string;
+  fails?: string;
+  actor: object | null;
+}>)("$name", (row) =>
   Effect.gen(function* () {
-    const readOnlyOrigin =
-      scenario === "keeps the origin's account where the origin shares only reads";
-    const cannotAct =
-      scenario === "keeps the origin's account where the act-as-me environment cannot act" ||
-      readOnlyOrigin;
-    const rejected = scenario === "never falls back to another account once acting as me";
-    const reading = scenario === "reads as me ahead of a local origin";
     const calls: string[] = [];
     const inputs: unknown[] = [];
     const rejection = new PullRequestOperationError({
@@ -283,7 +332,6 @@ it.effect.each([
       return {
         [WS_METHODS.pullRequestsRouting]: (input: unknown) =>
           Effect.gen(function* () {
-            calls.push(`${name}:identity`);
             if (local) {
               expect(input).toEqual({
                 projectId: ProjectId.make("project-1"),
@@ -291,7 +339,12 @@ it.effect.each([
                 repository: "acme/web",
                 number: 7,
               });
-              if (cannotAct && !readOnlyOrigin) return yield* rejection;
+              if ("answer" in row && row.answer === "unconfirmed") return yield* rejection;
+              if ("answer" in row && row.answer === "unavailable")
+                return yield* new PullRequestUnavailableError({
+                  reason: "repository-without-project",
+                  repository: "acme/web",
+                });
             }
             return {
               host: "github.com",
@@ -306,7 +359,7 @@ it.effect.each([
           Effect.gen(function* () {
             calls.push(`${name}:mutation`);
             inputs.push(input);
-            if (local && rejected) return yield* rejection;
+            if (local && "mutation" in row) return yield* rejection;
           }),
         [WS_METHODS.pullRequestsSummary]: () =>
           Effect.sync(() => {
@@ -315,16 +368,14 @@ it.effect.each([
           }),
       } as unknown as WsRpcProtocolClient;
     };
-    const { environmentRegistry, supervisor } = yield* makeTestRuntime(
+    const reading = "reading" in row;
+    const { environmentRegistry, supervisor, localSupervisor } = yield* makeTestRuntime(
       clientFor(false),
       clientFor(true),
       reading,
     );
-    const input = {
-      projectId: ProjectId.make("project-1"),
-      repository: "acme/web",
-      number: 7,
-    };
+    if ("disconnected" in row) yield* SubscriptionRef.set(localSupervisor.session, Option.none());
+    const input = { projectId: ProjectId.make("project-1"), repository: "acme/web", number: 7 };
     const provide = <A, E>(
       effect: Effect.Effect<
         A,
@@ -339,10 +390,10 @@ it.effect.each([
           ...trustedRouting,
           get: (entry) =>
             Effect.succeed(
-              entry.target.environmentId === "local-environment"
+              entry.target.environmentId === ME
                 ? "act-as-me"
-                : readOnlyOrigin
-                  ? "read"
+                : "originGrant" in row
+                  ? row.originGrant
                   : "read-write",
             ),
         }),
@@ -354,40 +405,20 @@ it.effect.each([
         ? route(WS_METHODS.pullRequestsSummary, input)
         : route(WS_METHODS.pullRequestsRunAction, { ...input, action: "merge" as const }),
     ).pipe(Effect.result);
-    const actor = yield* provide(resolvePullRequestActor(input));
-    const mutations = calls.filter((call) => call.endsWith(":mutation"));
 
-    if (reading) {
-      expect(result._tag).toBe("Success");
-      expect(calls.filter((call) => call.endsWith(":read"))).toEqual(["me:read"]);
-    } else if (rejected) {
-      expect(result).toMatchObject({ _tag: "Failure", failure: rejection });
-      expect(mutations).toEqual(["me:mutation"]);
-    } else if (cannotAct) {
-      expect(result._tag).toBe("Success");
-      expect(mutations).toEqual(["origin:mutation"]);
-      expect(inputs).toEqual([
-        readOnlyOrigin
-          ? { ...input, action: "merge" }
-          : { ...input, action: "merge", host: "github.com", expectedAccountId: "999" },
-      ]);
-      expect(actor).toEqual({
-        environmentId: "local-environment",
-        viewer: "t3-agent[bot]",
-        actingAsMe: false,
-      });
-    } else {
-      expect(result._tag).toBe("Success");
-      expect(mutations).toEqual(["me:mutation"]);
-      expect(inputs).toEqual([
-        { ...input, action: "merge", host: "github.com", expectedAccountId: "123" },
-      ]);
-      expect(actor).toEqual({
-        environmentId: "local-environment",
-        viewer: "maria",
-        actingAsMe: true,
-      });
-    }
+    expect(calls.filter((call) => !call.endsWith(":invalidate"))).toEqual(row.sent);
+    if ("fails" in row)
+      expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: row.fails } });
+    else expect(result._tag).toBe("Success");
+    if (!reading)
+      expect(inputs[0]).toEqual(
+        "pinnedTo" in row
+          ? { ...input, action: "merge", host: "github.com", expectedAccountId: row.pinnedTo }
+          : row.sent.length === 0
+            ? undefined
+            : { ...input, action: "merge" },
+      );
+    expect(yield* provide(resolvePullRequestActor(input))).toEqual(row.actor);
   }),
 );
 

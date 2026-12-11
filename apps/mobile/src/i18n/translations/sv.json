@@ -13983,7 +13983,6 @@
   "88ce790ab2ad728f": "Körs före varje schemalagd körning. Agenten startar bara om skriptet avslutas med 0.",
   "b751a2090c6d9411": "Körs före varje schemalagd körning. Agenten startar bara om skriptet avslutas med 0.",
   "79240196b1955b1b": "Agera som jag",
-  "ad19dac24d57a1cb": "Läs och agera med miljöns egen inloggning, även på PR från miljöer som är inloggade med ett annat konto. En miljö åt gången.",
   "da9f9703e14cfa8a": ["Agerar som @", ["login"], " från ", ["machine"]],
   "8823b71779913cc2": [
     "Åtgärder här använder @",
@@ -13991,5 +13990,12 @@
     " eftersom ",
     ["machine"],
     " inte kan agera som dig i den här pull requesten"
-  ]
+  ],
+  "69f5f18c7575b07c": ["Åtgärder här är blockerade tills ", ["machine"], " bekräftar ditt konto"],
+  "760af87198509ab4": [
+    "Det gick inte att bekräfta ditt konto på ",
+    ["machine"],
+    ", så inget skickades."
+  ],
+  "636f57f14ee0a4ba": "Läs och agera med miljöns egen inloggning på PR från miljöer inställda på Läs och agera, även de som är inloggade med ett annat konto. En miljö åt gången."
 }

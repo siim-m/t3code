@@ -24944,7 +24944,6 @@
   "b751a2090c6d9411": "Uruchamia się przed każdym zaplanowanym uruchomieniem. Agent startuje tylko, gdy skrypt zakończy się kodem 0.",
   "79240196b1955b1b": "Działaj jako ja",
   "4c37e44647657873": [["machines"], ": działa jako ja"],
-  "19f4790b6f421369": "Działaj jako ja odczytuje i działa z własnym logowaniem tego komputera na pull requestach innych włączonych tu komputerów, także tych zalogowanych na inne konto, np. bota. Agenci zachowują własne.",
   "2fdf9a4e45299541": ["Odczyt i działania tutaj używają ", ["login"], " z ", ["machine"]],
   "7ba0c3c6d98545f0": [
     "Działania tutaj używają ",
@@ -24952,5 +24951,17 @@
     ", bo ",
     ["machine"],
     " nie może działać jako ty w tym pull requeście"
-  ]
+  ],
+  "760af87198509ab4": [
+    "Nie udało się potwierdzić twojego konta na ",
+    ["machine"],
+    ", więc nic nie zostało wysłane."
+  ],
+  "69f5f18c7575b07c": [
+    "Działania tutaj są zablokowane, dopóki ",
+    ["machine"],
+    " nie potwierdzi twojego konta"
+  ],
+  "9fd7185fd4db956e": "Niepotwierdzone",
+  "ef54e551d3bd8f8d": "Działaj jako ja odczytuje i działa z własnym logowaniem tego komputera na pull requestach komputerów ustawionych na Odczyt i działanie, także tych zalogowanych na inne konto, np. bota. Tylko jeden komputer naraz. Agenci zachowują własne logowanie."
 }

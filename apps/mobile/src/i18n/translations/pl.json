@@ -15233,7 +15233,6 @@
   "88ce790ab2ad728f": "Uruchamia się przed każdym zaplanowanym uruchomieniem. Agent startuje tylko, gdy skrypt zakończy się kodem 0.",
   "b751a2090c6d9411": "Uruchamia się przed każdym zaplanowanym uruchomieniem. Agent startuje tylko, gdy skrypt zakończy się kodem 0.",
   "79240196b1955b1b": "Działaj jako ja",
-  "ad19dac24d57a1cb": "Odczyt i działanie z własnym logowaniem tego środowiska, także na pull requestach ze środowisk zalogowanych na inne konto. Tylko jedno środowisko naraz.",
   "da9f9703e14cfa8a": ["Działa jako @", ["login"], " z ", ["machine"]],
   "8823b71779913cc2": [
     "Działania tutaj używają @",
@@ -15241,5 +15240,16 @@
     ", bo ",
     ["machine"],
     " nie może działać jako ty w tym pull requeście"
-  ]
+  ],
+  "69f5f18c7575b07c": [
+    "Działania tutaj są zablokowane, dopóki ",
+    ["machine"],
+    " nie potwierdzi twojego konta"
+  ],
+  "760af87198509ab4": [
+    "Nie udało się potwierdzić twojego konta na ",
+    ["machine"],
+    ", więc nic nie zostało wysłane."
+  ],
+  "636f57f14ee0a4ba": "Odczyt i działanie z własnym logowaniem tego środowiska na pull requestach ze środowisk ustawionych na Odczyt i działanie, także zalogowanych na inne konto. Tylko jedno środowisko naraz."
 }

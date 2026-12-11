@@ -23380,7 +23380,6 @@
   "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
   "79240196b1955b1b": "Als ich handeln",
   "4c37e44647657873": [["machines"], ": handelt als ich"],
-  "19f4790b6f421369": "„Als ich handeln“ liest und handelt bei PRs der anderen hier aktivierten Rechner mit der eigenen Anmeldung dieses Rechners, auch wenn diese mit einem anderen Konto angemeldet sind, etwa einem Bot. Agenten behalten ihre eigene.",
   "2fdf9a4e45299541": ["Lesen und Aktionen hier nutzen ", ["login"], " von ", ["machine"]],
   "7ba0c3c6d98545f0": [
     "Aktionen hier nutzen ",
@@ -23388,5 +23387,13 @@
     ", weil ",
     ["machine"],
     " bei diesem Pull Request nicht als du handeln kann"
-  ]
+  ],
+  "760af87198509ab4": [
+    "Dein Konto auf ",
+    ["machine"],
+    " konnte nicht bestätigt werden, daher wurde nichts gesendet."
+  ],
+  "69f5f18c7575b07c": ["Aktionen hier sind blockiert, bis ", ["machine"], " dein Konto bestätigt"],
+  "9fd7185fd4db956e": "Nicht bestätigt",
+  "ef54e551d3bd8f8d": "„Als ich handeln“ liest und handelt bei PRs von Rechnern mit „Lesen und handeln“ mit der eigenen Anmeldung dieses Rechners, auch wenn sie mit einem anderen Konto angemeldet sind, etwa einem Bot. Jeweils nur ein Rechner. Agenten behalten ihre eigene Anmeldung."
 }

@@ -14149,7 +14149,6 @@
   "88ce790ab2ad728f": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
   "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
   "79240196b1955b1b": "Actuar como yo",
-  "ad19dac24d57a1cb": "Lee y actúa con el inicio de sesión propio de este entorno, incluso en PR de entornos que usan otra cuenta. Solo un entorno a la vez.",
   "da9f9703e14cfa8a": ["Actuando como @", ["login"], " desde ", ["machine"]],
   "8823b71779913cc2": [
     "Las acciones aquí usan @",
@@ -14157,5 +14156,16 @@
     " porque ",
     ["machine"],
     " no puede actuar como tú en esta pull request"
-  ]
+  ],
+  "69f5f18c7575b07c": [
+    "Las acciones aquí están bloqueadas hasta que ",
+    ["machine"],
+    " confirme tu cuenta"
+  ],
+  "760af87198509ab4": [
+    "No se pudo confirmar tu cuenta en ",
+    ["machine"],
+    ", así que no se envió nada."
+  ],
+  "636f57f14ee0a4ba": "Lee y actúa con el inicio de sesión propio de este entorno en los PR de entornos con Leer y actuar, incluso los que usan otra cuenta. Solo un entorno a la vez."
 }

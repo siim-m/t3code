@@ -14186,7 +14186,6 @@
   "88ce790ab2ad728f": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
   "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
   "79240196b1955b1b": "Agir en mon nom",
-  "ad19dac24d57a1cb": "Lit et agit avec la connexion propre à cet environnement, même sur les PR d’environnements connectés avec un autre compte. Un seul environnement à la fois.",
   "da9f9703e14cfa8a": ["Agit en tant que @", ["login"], " depuis ", ["machine"]],
   "8823b71779913cc2": [
     "Les actions ici utilisent @",
@@ -14194,5 +14193,16 @@
     " car ",
     ["machine"],
     " ne peut pas agir en votre nom sur cette pull request"
-  ]
+  ],
+  "69f5f18c7575b07c": [
+    "Les actions ici sont bloquées jusqu’à ce que ",
+    ["machine"],
+    " confirme votre compte"
+  ],
+  "760af87198509ab4": [
+    "Impossible de confirmer votre compte sur ",
+    ["machine"],
+    ", rien n’a donc été envoyé."
+  ],
+  "636f57f14ee0a4ba": "Lit et agit avec la connexion propre à cet environnement sur les PR des environnements réglés sur Lire et agir, même ceux connectés avec un autre compte. Un seul environnement à la fois."
 }

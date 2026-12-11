@@ -23318,7 +23318,6 @@
   "b751a2090c6d9411": "Executa antes de cada execução agendada. O agente só começa se o script terminar com 0.",
   "79240196b1955b1b": "Agir como eu",
   "4c37e44647657873": [["machines"], ": age como eu"],
-  "19f4790b6f421369": "\"Agir como eu\" lê e age com o login próprio dessa máquina nos PRs das outras máquinas ativadas aqui, mesmo as conectadas com outra conta, como um bot. Os agentes mantêm o deles.",
   "2fdf9a4e45299541": ["Leituras e ações aqui usam ", ["login"], " de ", ["machine"]],
   "7ba0c3c6d98545f0": [
     "Ações aqui usam ",
@@ -23326,5 +23325,17 @@
     " porque ",
     ["machine"],
     " não pode agir como você neste pull request"
-  ]
+  ],
+  "760af87198509ab4": [
+    "Não foi possível confirmar sua conta em ",
+    ["machine"],
+    ", então nada foi enviado."
+  ],
+  "69f5f18c7575b07c": [
+    "As ações aqui estão bloqueadas até que ",
+    ["machine"],
+    " confirme sua conta"
+  ],
+  "9fd7185fd4db956e": "Não confirmado",
+  "ef54e551d3bd8f8d": "\"Agir como eu\" lê e age com o login próprio dessa máquina nos PRs das máquinas com \"Ler e agir\", mesmo as conectadas com outra conta, como um bot. Uma máquina por vez. Os agentes mantêm o próprio login."
 }

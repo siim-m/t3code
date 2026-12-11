@@ -23010,7 +23010,6 @@
   "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0.",
   "79240196b1955b1b": "Act as me",
   "4c37e44647657873": [["machines"], " acts as me"],
-  "19f4790b6f421369": "Act as me reads and acts with that machine's own sign-in on PRs from the other machines enabled here, even ones signed in as another account, such as a bot. Agents keep theirs.",
   "2fdf9a4e45299541": ["Reads and actions here use ", ["login"], " from ", ["machine"]],
   "7ba0c3c6d98545f0": [
     "Actions here use ",
@@ -23018,5 +23017,9 @@
     " because ",
     ["machine"],
     " cannot act as you on this pull request"
-  ]
+  ],
+  "760af87198509ab4": ["Could not confirm your account on ", ["machine"], ", so nothing was sent."],
+  "69f5f18c7575b07c": ["Actions here are blocked until ", ["machine"], " confirms your account"],
+  "9fd7185fd4db956e": "Not confirmed",
+  "ef54e551d3bd8f8d": "Act as me reads and acts with that machine's own sign-in on PRs from machines set to Read and act, even ones signed in as another account, such as a bot. One machine at a time. Agents keep their own sign-in."
 }

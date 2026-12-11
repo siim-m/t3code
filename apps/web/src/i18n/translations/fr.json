@@ -23417,7 +23417,6 @@
   "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
   "79240196b1955b1b": "Agir en mon nom",
   "4c37e44647657873": [["machines"], " agit en mon nom"],
-  "19f4790b6f421369": "Agir en mon nom lit et agit avec la connexion propre à cette machine sur les PR des autres machines activées ici, même celles connectées avec un autre compte, comme un bot. Les agents gardent la leur.",
   "2fdf9a4e45299541": [
     "Les lectures et actions ici utilisent ",
     ["login"],
@@ -23430,5 +23429,17 @@
     " car ",
     ["machine"],
     " ne peut pas agir en votre nom sur cette pull request"
-  ]
+  ],
+  "760af87198509ab4": [
+    "Impossible de confirmer votre compte sur ",
+    ["machine"],
+    ", rien n’a donc été envoyé."
+  ],
+  "69f5f18c7575b07c": [
+    "Les actions ici sont bloquées jusqu’à ce que ",
+    ["machine"],
+    " confirme votre compte"
+  ],
+  "9fd7185fd4db956e": "Non confirmé",
+  "ef54e551d3bd8f8d": "Agir en mon nom lit et agit avec la connexion propre à cette machine sur les PR des machines réglées sur Lire et agir, même celles connectées avec un autre compte, comme un bot. Une seule machine à la fois. Les agents gardent leur propre connexion."
 }

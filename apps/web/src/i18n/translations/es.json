@@ -23310,7 +23310,6 @@
   "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
   "79240196b1955b1b": "Actuar como yo",
   "4c37e44647657873": [["machines"], " actúa como yo"],
-  "19f4790b6f421369": "Actuar como yo lee y actúa con el inicio de sesión propio de esa máquina en los PR de las demás máquinas activadas aquí, incluso las que usan otra cuenta, como un bot. Los agentes conservan el suyo.",
   "2fdf9a4e45299541": ["Las lecturas y acciones aquí usan ", ["login"], " desde ", ["machine"]],
   "7ba0c3c6d98545f0": [
     "Las acciones aquí usan ",
@@ -23318,5 +23317,17 @@
     " porque ",
     ["machine"],
     " no puede actuar como tú en esta pull request"
-  ]
+  ],
+  "760af87198509ab4": [
+    "No se pudo confirmar tu cuenta en ",
+    ["machine"],
+    ", así que no se envió nada."
+  ],
+  "69f5f18c7575b07c": [
+    "Las acciones aquí están bloqueadas hasta que ",
+    ["machine"],
+    " confirme tu cuenta"
+  ],
+  "9fd7185fd4db956e": "Sin confirmar",
+  "ef54e551d3bd8f8d": "Actuar como yo lee y actúa con el inicio de sesión propio de esa máquina en los PR de las máquinas con Leer y actuar, incluso las que usan otra cuenta, como un bot. Solo una máquina a la vez. Los agentes conservan su propio inicio de sesión."
 }

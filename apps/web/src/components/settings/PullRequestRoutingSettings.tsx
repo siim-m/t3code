@@ -91,8 +91,9 @@ export function PullRequestRoutingSettings({
           them. This applies only to this device.
         </T>{" "}
         <T>
-          Act as me reads and acts with that machine's own sign-in on PRs from the other machines
-          enabled here, even ones signed in as another account, such as a bot. Agents keep theirs.
+          Act as me reads and acts with that machine's own sign-in on PRs from machines set to Read
+          and act, even ones signed in as another account, such as a bot. One machine at a time.
+          Agents keep their own sign-in.
         </T>
       </p>
       {environments.map((environment) => (

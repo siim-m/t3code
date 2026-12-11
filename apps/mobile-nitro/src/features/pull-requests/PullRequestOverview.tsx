@@ -891,20 +891,24 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
           {reason}
         </Text>
       ) : null}
-      {actor !== null && status?.final !== true ? (
+      {actor !== null ? (
         <Text
           fontSize={12}
-          color={actor.actingAsMe ? theme.secondary : theme.warningForeground}
+          color={actor.status === "me" ? theme.secondary : theme.warningForeground}
           numberOfLines={0}
           layout={{ paddingLeft: 4 }}
         >
-          {actor.actingAsMe
+          {actor.status === "me"
             ? m(
                 msg`Acting as @${{ login: actor.viewer }} from ${{ machine: actorMachine ?? actor.environmentId }}`,
               )
-            : m(
-                msg`Actions here use @${{ login: actor.viewer }} because ${{ machine: actorMachine ?? actor.environmentId }} cannot act as you on this pull request`,
-              )}
+            : actor.status === "origin"
+              ? m(
+                  msg`Actions here use @${{ login: actor.viewer }} because ${{ machine: actorMachine ?? actor.environmentId }} cannot act as you on this pull request`,
+                )
+              : m(
+                  msg`Actions here are blocked until ${{ machine: actorMachine ?? actor.environmentId }} confirms your account`,
+                )}
         </Text>
       ) : null}
       {stack.error !== null && stack.supportsStackActions ? (

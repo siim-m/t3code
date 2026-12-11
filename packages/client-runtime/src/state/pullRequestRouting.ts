@@ -2,7 +2,9 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import {
   WS_METHODS,
+  PullRequestOperationError,
   PullRequestRef,
+  PullRequestUnavailableError,
   PullRequestInvalidateInput,
   PullRequestState,
   ProjectId,
@@ -10,6 +12,7 @@ import {
   type PullRequestRoutingResult,
   type PullRequestRoutingIdentityResult,
 } from "@t3tools/contracts";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -95,7 +98,7 @@ const encodeKey = Schema.encodeSync(
 type PendingMetadata<A> = WeakMap<RpcSession, Map<string, Deferred.Deferred<Exit.Exit<A>>>>;
 const pendingRouting: PendingMetadata<PullRequestRoutingResult | null> = new WeakMap();
 const pendingIdentities: PendingMetadata<PullRequestRoutingIdentityResult | null> = new WeakMap();
-const pendingActors: PendingMetadata<PullRequestRoutingResult | null> = new WeakMap();
+const pendingActors: PendingMetadata<ActAsMe | null> = new WeakMap();
 
 function shareMetadataRead<A, R>(
   pending: PendingMetadata<A>,
@@ -178,7 +181,8 @@ const usable = (entry: ConnectionCatalogEntry | undefined): entry is ConnectionC
 
 /**
  * How a request may reach `destinationId` from `originId`; both must allow it. `shared` needs the
- * same account on both, while `act-as-me` acts with the destination's own account.
+ * same account on both. `act-as-me` acts with the destination's own account, so it needs an
+ * origin that shares actions even to read: reads and actions then come from one account.
  */
 const routeKind = Effect.fn("PullRequestRouting.routeKind")(function* (
   registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
@@ -198,7 +202,7 @@ const routeKind = Effect.fn("PullRequestRouting.routeKind")(function* (
   const allowed = write ? acts(source) && acts(target) : source !== "off" && target !== "off";
   if (!allowed || !(yield* sshGrantCurrent(origin)) || !(yield* sshGrantCurrent(destination)))
     return null;
-  return target === "act-as-me" ? ("act-as-me" as const) : ("shared" as const);
+  return target === "act-as-me" && acts(source) ? ("act-as-me" as const) : ("shared" as const);
 });
 
 const connected = (
@@ -214,69 +218,144 @@ const connected = (
     )
     .pipe(Effect.orElseSucceed(() => Option.none()));
 
-const originIdentity = (ref: PullRequestRef, shared: boolean) => {
-  const probe = request(WS_METHODS.pullRequestsRouting, ref).pipe(
-    Effect.timeout("2 seconds"),
+/** A metadata probe answers within `duration` or not at all: any failure but interruption is null. */
+const probe = <A, E, R>(effect: Effect.Effect<A, E, R>, duration: Duration.Input = "2 seconds") =>
+  effect.pipe(
+    Effect.timeout(duration),
     Effect.catchCause((cause) =>
       Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null),
     ),
   );
+
+const originIdentity = (ref: PullRequestRef, shared: boolean, duration?: Duration.Input) => {
+  const identity = probe(request(WS_METHODS.pullRequestsRouting, ref), duration);
   return shared
     ? shareMetadataRead(
         pendingRouting,
         encodeKey([ref.projectId, ref.host?.toLowerCase() ?? null, ref.repository.toLowerCase()]),
-        probe,
+        identity,
       )
-    : probe;
+    : identity;
 };
 
-/**
- * The account `environmentId` acts with on this pull request's repository, or null when it cannot
- * act there. Any server that answers this also enforces `expectedAccountId`; both shipped together.
- */
-const actAsMeAccount = (
+/** The environment holding act-as-me on this device; the origin wins if a race left it one too. */
+const actAsMeHolder = Effect.fn("PullRequestRouting.actAsMeHolder")(function* (
   registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
-  environmentId: EnvironmentId,
+  originId: EnvironmentId,
+) {
+  const permissions = yield* PullRequestRoutingPermissions;
+  let holder: EnvironmentId | undefined;
+  for (const [id, entry] of yield* SubscriptionRef.get(registry.entries)) {
+    if (!usable(entry) || (yield* permissions.get(entry)) !== "act-as-me") continue;
+    if (!(yield* sshGrantCurrent(entry))) continue;
+    if (id === originId) return id;
+    holder ??= id;
+  }
+  return holder;
+});
+
+/** The holder this origin's pull requests are read and acted on through, if any. */
+const actAsMeTarget = Effect.fn("PullRequestRouting.actAsMeTarget")(function* (
+  registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
+  originId: EnvironmentId,
+) {
+  const holder = yield* actAsMeHolder(registry, originId);
+  return holder !== undefined &&
+    holder !== originId &&
+    (yield* routeKind(registry, originId, holder, true)) === "act-as-me"
+    ? holder
+    : undefined;
+});
+
+type ActAsMe =
+  | {
+      readonly _tag: "Pinned";
+      readonly environmentId: EnvironmentId;
+      readonly accountId: string;
+      readonly viewer: string;
+    }
+  /** The holder answered that it cannot act on this repository, so the origin acts as itself. */
+  | { readonly _tag: "CannotAct"; readonly environmentId: EnvironmentId }
+  /** Nothing confirmed the holder's account just now, so actions must not run at all. */
+  | { readonly _tag: "Unverified"; readonly environmentId: EnvironmentId };
+
+// A host or project the holder lacks is its standing answer; anything else may pass, so it must
+// not let an action go out under the origin's account.
+const isUnavailable = Schema.is(PullRequestUnavailableError);
+const isOperationError = Schema.is(PullRequestOperationError);
+const cannotAct = (error: unknown) =>
+  isUnavailable(error) || (isOperationError(error) && error.operation === "resolveRepository");
+
+/**
+ * Asks the holder which account it would act with on this pull request. Any server that answers
+ * also enforces `expectedAccountId`: both shipped together.
+ */
+const confirmActAsMe = Effect.fn("PullRequestRouting.confirmActAsMe")(function* (
+  registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
+  holder: EnvironmentId,
   ref: PullRequestRef,
-  identity: Pick<PullRequestRoutingResult, "host" | "provider">,
-  shared: boolean,
-) => {
-  const probe = request(WS_METHODS.pullRequestsRouting, {
+  identity: Pick<PullRequestRoutingResult, "host" | "provider"> | null,
+  write: boolean,
+) {
+  const unverified: ActAsMe = { _tag: "Unverified", environmentId: holder };
+  if (identity === null || Option.isNone(yield* connected(registry, holder))) return unverified;
+  const ask = request(WS_METHODS.pullRequestsRouting, {
     projectId: ref.projectId,
     host: identity.host,
     repository: ref.repository,
     number: ref.number,
   }).pipe(
-    Effect.timeout("2 seconds"),
-    Effect.catchCause((cause) =>
-      Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null),
+    Effect.map((answer): ActAsMe =>
+      answer.provider === identity.provider &&
+      answer.host.toLowerCase() === identity.host.toLowerCase()
+        ? {
+            _tag: "Pinned",
+            environmentId: holder,
+            accountId: answer.accountId,
+            viewer: answer.viewer,
+          }
+        : { _tag: "CannotAct", environmentId: holder },
+    ),
+    Effect.catch((error) =>
+      Effect.succeed<ActAsMe>(
+        cannotAct(error) ? { _tag: "CannotAct", environmentId: holder } : unverified,
+      ),
     ),
   );
-  return registry
-    .run(
-      environmentId,
-      shared
-        ? shareMetadataRead(
+  // An action waits longer: a cold sign-in check failing it is worse than a slower click.
+  const answer = probe(ask, write ? "10 seconds" : "2 seconds");
+  const result = yield* probe(
+    registry.run(
+      holder,
+      write
+        ? answer
+        : shareMetadataRead(
             pendingActors,
             encodeKey([identity.host.toLowerCase(), ref.repository.toLowerCase()]),
-            probe,
-          )
-        : probe,
-    )
-    .pipe(
-      Effect.timeout("2 seconds"),
-      Effect.catchCause((cause) =>
-        Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null),
+            answer,
+          ),
+    ),
+    write ? "10 seconds" : "2 seconds",
+  );
+  return result ?? unverified;
+});
+
+const actAsMeUnverified = (
+  registry: EnvironmentRegistry.EnvironmentRegistry["Service"],
+  holder: EnvironmentId,
+) =>
+  SubscriptionRef.get(registry.entries).pipe(
+    Effect.flatMap((entries) =>
+      Effect.fail(
+        new EnvironmentRpcUnavailableError({
+          environmentId: holder,
+          ...translatableMessage(
+            msg`Could not confirm your account on ${{ machine: entries.get(holder)?.target.label ?? holder }}, so nothing was sent.`,
+          ),
+        }),
       ),
-      Effect.map((actor) =>
-        actor !== null &&
-        actor.provider === identity.provider &&
-        actor.host.toLowerCase() === identity.host.toLowerCase()
-          ? actor
-          : null,
-      ),
-    );
-};
+    ),
+  );
 
 function matchesReference(reference: PullRequestRef, filter: PullRequestRef): boolean {
   return (
@@ -320,18 +399,17 @@ const reportState = (
     ...(status.isDraft === undefined ? {} : { isDraft: status.isDraft }),
   }).pipe(Effect.timeoutOption("5 seconds"), Effect.ignore, Effect.forkDetach, Effect.asVoid);
 
-export interface PullRequestActor {
-  /** The environment whose sign-in this device acts with. */
-  readonly environmentId: EnvironmentId;
-  /** The login reads and actions on this pull request use from this device. */
-  readonly viewer: string;
-  /** False when that environment cannot act on this pull request here, so another account does. */
-  readonly actingAsMe: boolean;
-}
+/** Who this device reads and acts as on a pull request, once an environment acts as me. */
+export type PullRequestActor =
+  | { readonly status: "me"; readonly environmentId: EnvironmentId; readonly viewer: string }
+  /** The holder cannot act on this pull request, so the origin's own account does. */
+  | { readonly status: "origin"; readonly environmentId: EnvironmentId; readonly viewer: string }
+  /** The holder's account is unconfirmed, so actions fail instead of going out as anyone else. */
+  | { readonly status: "blocked"; readonly environmentId: EnvironmentId };
 
 /**
- * Who this device reads and acts as on a pull request, or null when no environment acts as me.
- * It runs the router's own probes, so what it reports is where the next action goes.
+ * Null unless an environment acts as me for this pull request's environment. It decides through
+ * the router's own resolver, so it names the account the next action goes out as.
  */
 export const resolvePullRequestActor = Effect.fn("PullRequestRouting.actor")(function* (
   ref: PullRequestRef,
@@ -339,33 +417,21 @@ export const resolvePullRequestActor = Effect.fn("PullRequestRouting.actor")(fun
   const origin = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const originId = origin.target.environmentId;
-  const entries = yield* SubscriptionRef.get(registry.entries);
-  const permissions = yield* PullRequestRoutingPermissions;
-  const originEntry = entries.get(originId);
-  const actsHere =
-    usable(originEntry) &&
-    (yield* permissions.get(originEntry)) === "act-as-me" &&
-    (yield* sshGrantCurrent(originEntry));
-  let actor: EnvironmentId | undefined = actsHere ? originId : undefined;
-  for (const id of entries.keys()) {
-    if (actor !== undefined) break;
-    if (id !== originId && (yield* routeKind(registry, originId, id, false)) === "act-as-me")
-      actor = id;
-  }
-  if (actor === undefined) return null;
+  const holder = yield* actAsMeHolder(registry, originId);
+  const target = holder === originId ? undefined : yield* actAsMeTarget(registry, originId);
+  if (holder === undefined || (holder !== originId && target === undefined)) return null;
   const { allowStale: _allowStale, expectedAccountId: _expectedAccountId, ...reference } = ref;
   const identity = yield* originIdentity(reference, true);
-  if (identity === null) return null;
-  if (actor === originId)
-    return { environmentId: actor, viewer: identity.viewer, actingAsMe: true };
-  const account =
-    (yield* routeKind(registry, originId, actor, true)) === "act-as-me" &&
-    Option.isSome(yield* connected(registry, actor))
-      ? yield* actAsMeAccount(registry, actor, reference, identity, true)
-      : null;
-  return account === null
-    ? { environmentId: actor, viewer: identity.viewer, actingAsMe: false }
-    : { environmentId: actor, viewer: account.viewer, actingAsMe: true };
+  if (target === undefined)
+    return identity === null
+      ? null
+      : ({ status: "me", environmentId: holder, viewer: identity.viewer } as const);
+  const actAsMe = yield* confirmActAsMe(registry, target, reference, identity, false);
+  if (actAsMe._tag === "Pinned")
+    return { status: "me", environmentId: target, viewer: actAsMe.viewer } as const;
+  return actAsMe._tag === "CannotAct" && identity !== null
+    ? ({ status: "origin", environmentId: target, viewer: identity.viewer } as const)
+    : ({ status: "blocked", environmentId: target } as const);
 });
 
 export interface PullRequestRouterOptions {
@@ -483,28 +549,39 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
       tag === WS_METHODS.pullRequestsSetFilesViewed
         ? operation.pipe(Effect.ensuring(invalidateReaders))
         : operation.pipe(Effect.tap(() => invalidateReaders));
+    const holder = yield* actAsMeTarget(registry, origin.target.environmentId);
     const alternatives = [];
     for (const [id, entry] of entries) {
       if (id === origin.target.environmentId) continue;
+      // The holder is decided below; any other act-as-me grant is not this device's account.
       const kind = yield* routeKind(registry, origin.target.environmentId, id, writes.has(tag));
-      if (kind === null) continue;
+      if (kind !== "shared") continue;
       const session = yield* connected(registry, id);
       if (Option.isNone(session)) continue;
       if (tag === WS_METHODS.pullRequestsChecks) {
-        const supported = yield* session.value.initialConfig.pipe(
-          Effect.map((config) => config.environment.capabilities.pullRequestChecks === true),
-          Effect.timeout("2 seconds"),
-          Effect.catchCause((cause) =>
-            Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(false),
+        const supported = yield* probe(
+          session.value.initialConfig.pipe(
+            Effect.map((config) => config.environment.capabilities.pullRequestChecks === true),
           ),
         );
-        if (!supported) continue;
+        if (supported !== true) continue;
       }
-      alternatives.push({ id, local: isLocal(entry), kind });
+      alternatives.push({ id, local: isLocal(entry) });
     }
-    if (alternatives.length === 0) return yield* finish(source);
+    if (alternatives.length === 0 && holder === undefined) return yield* finish(source);
 
-    const identity = yield* originIdentity(ref, reads.has(tag));
+    const identity = yield* originIdentity(
+      ref,
+      reads.has(tag),
+      holder !== undefined && writes.has(tag) ? "10 seconds" : undefined,
+    );
+    const actAsMe =
+      holder === undefined
+        ? undefined
+        : yield* confirmActAsMe(registry, holder, ref, identity, writes.has(tag));
+    // Once an environment acts as me here, an action goes out as me or not at all.
+    if (writes.has(tag) && actAsMe?._tag === "Unverified")
+      return yield* actAsMeUnverified(registry, actAsMe.environmentId);
     // The source server answers only for a host whose account it can verify.
     if (identity === null) return yield* finish(source);
 
@@ -514,19 +591,21 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
       expectedAccountId: identity.accountId,
     };
     const guardedSource = sourceRead ?? (yield* Effect.cached(request(tag, routedInput)));
-    const actAsMe = alternatives.find((entry) => entry.kind === "act-as-me");
-    const shared = alternatives.filter((entry) => entry !== actAsMe);
-    const local = shared.filter((entry) => entry.local);
-    const remote = shared.filter((entry) => !entry.local);
+    const pinned = actAsMe?._tag === "Pinned" ? actAsMe : undefined;
+    const local = alternatives.filter((entry) => entry.local);
+    const remote = alternatives.filter((entry) => !entry.local);
     const sourceLocal = sourceEntry !== undefined && isLocal(sourceEntry);
-    const candidates = [
-      ...(actAsMe === undefined ? [] : [actAsMe.id]),
-      ...(sourceLocal && writes.has(tag) ? [origin.target.environmentId] : []),
-      ...local.map((entry) => entry.id),
-      ...(!sourceLocal && writes.has(tag) ? [origin.target.environmentId] : []),
-      ...remote.map((entry) => entry.id),
-      ...(reads.has(tag) ? [origin.target.environmentId] : []),
-    ];
+    const candidates =
+      pinned !== undefined && writes.has(tag)
+        ? [pinned.environmentId]
+        : [
+            ...(pinned === undefined ? [] : [pinned.environmentId]),
+            ...(sourceLocal && writes.has(tag) ? [origin.target.environmentId] : []),
+            ...local.map((entry) => entry.id),
+            ...(!sourceLocal && writes.has(tag) ? [origin.target.environmentId] : []),
+            ...remote.map((entry) => entry.id),
+            ...(reads.has(tag) ? [origin.target.environmentId] : []),
+          ];
     const run = (
       id: EnvironmentId,
       destinationInput: EnvironmentRpcInput<T>,
@@ -566,24 +645,18 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
       );
     // An older server would discard expectedAccountId. Verify it implements the guard first.
     const sharedAccount = (id: EnvironmentId) => {
-      const probe = request(WS_METHODS.pullRequestsRoutingIdentity, { host: identity.host }).pipe(
-        Effect.timeout("2 seconds"),
-        Effect.catchCause((cause) =>
-          Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null),
-        ),
+      const alternate = probe(
+        request(WS_METHODS.pullRequestsRoutingIdentity, { host: identity.host }),
       );
       return registry
         .run(
           id,
           reads.has(tag)
-            ? shareMetadataRead(pendingIdentities, identity.host.toLowerCase(), probe)
-            : probe,
+            ? shareMetadataRead(pendingIdentities, identity.host.toLowerCase(), alternate)
+            : alternate,
         )
         .pipe(
-          Effect.timeout("2 seconds"),
-          Effect.catchCause((cause) =>
-            Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(null),
-          ),
+          probe,
           Effect.map((alternate) =>
             alternate !== null &&
             alternate.provider === identity.provider &&
@@ -599,23 +672,22 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
       if (id === undefined) return guardedSource;
       return Effect.gen(function* () {
         let destinationInput: EnvironmentRpcInput<T> = routedInput;
-        let pinnedToMe = false;
         if (id !== origin.target.environmentId) {
-          const kind = yield* routeKind(registry, origin.target.environmentId, id, writes.has(tag));
-          if (kind === null) return yield* visit(index + 1);
-          const accountId =
-            kind === "act-as-me"
-              ? ((yield* actAsMeAccount(registry, id, ref, identity, reads.has(tag)))?.accountId ??
-                null)
-              : yield* sharedAccount(id);
-          if (accountId === null) return yield* visit(index + 1);
-          // The grant may have changed while the probe ran.
-          if (
-            (yield* routeKind(registry, origin.target.environmentId, id, writes.has(tag))) !== kind
-          )
-            return yield* visit(index + 1);
+          const asMe = pinned !== undefined && id === pinned.environmentId;
+          const kind = asMe ? "act-as-me" : "shared";
+          const accountId = asMe ? pinned.accountId : yield* sharedAccount(id);
+          // The grant may have changed while the probes ran.
+          const current = yield* routeKind(
+            registry,
+            origin.target.environmentId,
+            id,
+            writes.has(tag),
+          );
+          if (accountId === null || current !== kind)
+            return yield* writes.has(tag) && kind === "act-as-me"
+              ? actAsMeUnverified(registry, id)
+              : visit(index + 1);
           destinationInput = { ...routedInput, expectedAccountId: accountId };
-          pinnedToMe = kind === "act-as-me";
         }
         const operation = run(id, destinationInput);
         const fromAlternate = id !== origin.target.environmentId;
@@ -639,12 +711,11 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
               : Effect.void,
           ),
         );
-        // Once this device acts as me, an action never quietly falls back to another account.
+        // An action pinned to me is the only candidate, so it never falls back to another account.
         return yield* attempt.pipe(
           Effect.catchIf(
             (error) =>
-              (reads.has(tag) || (!pinnedToMe && rejectedBeforeDispatch(error))) &&
-              index + 1 < candidates.length,
+              (reads.has(tag) || rejectedBeforeDispatch(error)) && index + 1 < candidates.length,
             () => visit(index + 1),
           ),
         );
@@ -668,14 +739,13 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const entries = yield* SubscriptionRef.get(registry.entries);
     if (entries.size < 2) return yield* observeOrigin(request(tag, input));
-    let allowed = false;
-    let actsAsMe = false;
+    const actsAsMe = (yield* actAsMeTarget(registry, origin.target.environmentId)) !== undefined;
+    let allowed = actsAsMe;
     for (const id of entries.keys()) {
-      if (id === origin.target.environmentId) continue;
-      const kind = yield* routeKind(registry, origin.target.environmentId, id, false);
-      allowed ||= kind !== null;
-      actsAsMe = kind === "act-as-me";
-      if (actsAsMe) break;
+      if (allowed) break;
+      allowed =
+        id !== origin.target.environmentId &&
+        (yield* routeKind(registry, origin.target.environmentId, id, false)) !== null;
     }
     if (!allowed) return yield* observeOrigin(request(tag, input));
     const strictInput = { ...input, allowStale: false };

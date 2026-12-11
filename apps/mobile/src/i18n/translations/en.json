@@ -13914,7 +13914,6 @@
   "88ce790ab2ad728f": "Runs before each scheduled run. The agent starts only if it exits 0.",
   "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0.",
   "79240196b1955b1b": "Act as me",
-  "ad19dac24d57a1cb": "Read and act with this environment's own sign-in, even on PRs from environments signed in as another account. One environment at a time.",
   "da9f9703e14cfa8a": ["Acting as @", ["login"], " from ", ["machine"]],
   "8823b71779913cc2": [
     "Actions here use @",
@@ -13922,5 +13921,8 @@
     " because ",
     ["machine"],
     " cannot act as you on this pull request"
-  ]
+  ],
+  "69f5f18c7575b07c": ["Actions here are blocked until ", ["machine"], " confirms your account"],
+  "760af87198509ab4": ["Could not confirm your account on ", ["machine"], ", so nothing was sent."],
+  "636f57f14ee0a4ba": "Read and act with this environment's own sign-in on PRs from environments set to Read and act, even ones signed in as another account. One environment at a time."
 }

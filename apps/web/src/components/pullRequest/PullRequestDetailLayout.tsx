@@ -1,6 +1,6 @@
 import type { EnvironmentId, PullRequestRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, FileDiffIcon, LockIcon, UserRoundIcon } from "lucide-react";
+import { ArrowLeftIcon, FileDiffIcon, LockIcon, UserRoundIcon, UserRoundXIcon } from "lucide-react";
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -50,25 +50,37 @@ export function PullRequestActorBadge({
   );
   const { presentation } = useEnvironmentPresentation(actor?.environmentId ?? null);
   if (actor === null) return null;
-  const login = `@${actor.viewer}`;
   const machine = presentation?.entry.target.label ?? actor.environmentId;
-  const label = actor.actingAsMe
-    ? gt`Reads and actions here use ${{ login }} from ${{ machine }}`
-    : gt`Actions here use ${{ login }} because ${{ machine }} cannot act as you on this pull request`;
+  const login = actor.status === "blocked" ? null : `@${actor.viewer}`;
+  const label =
+    actor.status === "me"
+      ? gt`Reads and actions here use ${{ login }} from ${{ machine }}`
+      : actor.status === "origin"
+        ? gt`Actions here use ${{ login }} because ${{ machine }} cannot act as you on this pull request`
+        : gt`Actions here are blocked until ${{ machine }} confirms your account`;
   return (
     <SharedTooltipTrigger
       render={
         <Badge
           size="control"
-          variant={actor.actingAsMe ? "outline" : "warning"}
+          variant={actor.status === "me" ? "outline" : "warning"}
           role="img"
           aria-label={label}
         >
           <span
-            className={cn("flex items-center gap-1", actor.actingAsMe && "text-muted-foreground")}
+            className={cn(
+              "flex items-center gap-1",
+              actor.status === "me" && "text-muted-foreground",
+            )}
           >
-            <UserRoundIcon className="size-3.5" />
-            <span className="max-w-32 truncate @max-[35rem]/pr-header:hidden">{login}</span>
+            {actor.status === "blocked" ? (
+              <UserRoundXIcon className="size-3.5" />
+            ) : (
+              <UserRoundIcon className="size-3.5" />
+            )}
+            <span className="max-w-32 truncate @max-[35rem]/pr-header:hidden">
+              {login ?? gt`Not confirmed`}
+            </span>
           </span>
         </Badge>
       }

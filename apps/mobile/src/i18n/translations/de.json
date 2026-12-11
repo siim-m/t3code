@@ -14179,7 +14179,6 @@
   "88ce790ab2ad728f": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
   "b751a2090c6d9411": "Läuft vor jedem geplanten Lauf. Der Agent startet nur, wenn es mit 0 endet.",
   "79240196b1955b1b": "Als ich handeln",
-  "ad19dac24d57a1cb": "Lesen und handeln mit der eigenen Anmeldung dieser Umgebung, auch bei PRs aus Umgebungen, die mit einem anderen Konto angemeldet sind. Jeweils nur eine Umgebung.",
   "da9f9703e14cfa8a": ["Handelt als @", ["login"], " von ", ["machine"]],
   "8823b71779913cc2": [
     "Aktionen hier nutzen @",
@@ -14187,5 +14186,12 @@
     ", weil ",
     ["machine"],
     " bei diesem Pull Request nicht als du handeln kann"
-  ]
+  ],
+  "69f5f18c7575b07c": ["Aktionen hier sind blockiert, bis ", ["machine"], " dein Konto bestätigt"],
+  "760af87198509ab4": [
+    "Dein Konto auf ",
+    ["machine"],
+    " konnte nicht bestätigt werden, daher wurde nichts gesendet."
+  ],
+  "636f57f14ee0a4ba": "Lesen und handeln mit der eigenen Anmeldung dieser Umgebung bei PRs aus Umgebungen mit „Lesen und handeln“, auch wenn sie mit einem anderen Konto angemeldet sind. Jeweils nur eine Umgebung."
 }

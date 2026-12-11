@@ -23151,7 +23151,6 @@
   "b751a2090c6d9411": "Körs före varje schemalagd körning. Agenten startar bara om skriptet avslutas med 0.",
   "79240196b1955b1b": "Agera som jag",
   "4c37e44647657873": [["machines"], " agerar som jag"],
-  "19f4790b6f421369": "Agera som jag läser och agerar med den datorns egen inloggning på PR från de andra datorerna som är aktiverade här, även de som är inloggade med ett annat konto, till exempel en bot. Agenter behåller sin egen.",
   "2fdf9a4e45299541": ["Läsning och åtgärder här använder ", ["login"], " från ", ["machine"]],
   "7ba0c3c6d98545f0": [
     "Åtgärder här använder ",
@@ -23159,5 +23158,13 @@
     " eftersom ",
     ["machine"],
     " inte kan agera som dig i den här pull requesten"
-  ]
+  ],
+  "760af87198509ab4": [
+    "Det gick inte att bekräfta ditt konto på ",
+    ["machine"],
+    ", så inget skickades."
+  ],
+  "69f5f18c7575b07c": ["Åtgärder här är blockerade tills ", ["machine"], " bekräftar ditt konto"],
+  "9fd7185fd4db956e": "Inte bekräftat",
+  "ef54e551d3bd8f8d": "Agera som jag läser och agerar med den datorns egen inloggning på PR från datorer inställda på Läs och agera, även de som är inloggade med ett annat konto, till exempel en bot. En dator åt gången. Agenter behåller sin egen inloggning."
 }

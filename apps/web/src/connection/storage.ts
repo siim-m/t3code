@@ -693,13 +693,21 @@ export function makeBrowserPullRequestRoutingPermissions(
       return [];
     }
   };
-  const write = (environmentId: EnvironmentId, value: StoredPullRequestRoutingPermission | null) =>
+  // Writes in order, then announces once, so readers never see a half-applied change.
+  const write = (
+    changes: ReadonlyArray<readonly [EnvironmentId, StoredPullRequestRoutingPermission | null]>,
+  ) =>
     Effect.try({
       try: () => {
-        const key = `${PULL_REQUEST_ROUTING_KEY_PREFIX}${environmentId}`;
-        if (value === null) browser.localStorage.removeItem(key);
-        else browser.localStorage.setItem(key, encodeStoredPullRequestRoutingPermission(value));
-        browser.dispatchEvent(new Event(PULL_REQUEST_ROUTING_CHANGED));
+        try {
+          for (const [environmentId, value] of changes) {
+            const key = `${PULL_REQUEST_ROUTING_KEY_PREFIX}${environmentId}`;
+            if (value === null) browser.localStorage.removeItem(key);
+            else browser.localStorage.setItem(key, encodeStoredPullRequestRoutingPermission(value));
+          }
+        } finally {
+          browser.dispatchEvent(new Event(PULL_REQUEST_ROUTING_CHANGED));
+        }
       },
       catch: (cause) => catalogError("save pull request routing permissions in", cause),
     });
@@ -742,18 +750,22 @@ export function makeBrowserPullRequestRoutingPermissions(
         });
       const before = new Map(current.map((grant) => [grant.environmentId, grant]));
       const after = new Map(next.map((grant) => [grant.environmentId, grant]));
-      // Untouched grants keep their object, so only the target and a demoted holder are written.
-      yield* Effect.forEach(
-        new Set([...before.keys(), ...after.keys()]),
+      const target = entry.target.environmentId;
+      // Untouched grants keep their object. A demoted holder goes first, so a failed write never
+      // leaves two environments acting as me.
+      const demoted = [...before.keys()].filter(
         (environmentId) =>
-          before.get(environmentId) === after.get(environmentId)
-            ? Effect.void
-            : write(environmentId, after.get(environmentId) ?? null),
-        { discard: true },
+          environmentId !== target && before.get(environmentId) !== after.get(environmentId),
       );
+      yield* write([
+        ...demoted.map(
+          (environmentId) => [environmentId, after.get(environmentId) ?? null] as const,
+        ),
+        [target, after.get(target) ?? null],
+      ]);
     }),
     forget: Effect.fn("PullRequestRoutingPermissions.forget")(function (environmentId) {
-      return write(environmentId, null);
+      return write([[environmentId, null]]);
     }),
   });
 }

@@ -406,17 +406,19 @@ export function PullRequestMergeControls(props: {
       {permissions.connected && !status && reason ? (
         <Text className="px-1 text-xs text-foreground-muted">{reason}</Text>
       ) : null}
-      {actor && !status?.final ? (
+      {actor ? (
         <Text
           className={
-            actor.actingAsMe
+            actor.status === "me"
               ? "px-1 text-xs text-foreground-muted"
               : "px-1 text-xs text-warning-foreground"
           }
         >
-          {actor.actingAsMe
+          {actor.status === "me"
             ? gt`Acting as @${{ login: actor.viewer }} from ${{ machine: actorMachine ?? actor.environmentId }}`
-            : gt`Actions here use @${{ login: actor.viewer }} because ${{ machine: actorMachine ?? actor.environmentId }} cannot act as you on this pull request`}
+            : actor.status === "origin"
+              ? gt`Actions here use @${{ login: actor.viewer }} because ${{ machine: actorMachine ?? actor.environmentId }} cannot act as you on this pull request`
+              : gt`Actions here are blocked until ${{ machine: actorMachine ?? actor.environmentId }} confirms your account`}
         </Text>
       ) : null}
       {stack.error && stack.supportsStackActions ? (

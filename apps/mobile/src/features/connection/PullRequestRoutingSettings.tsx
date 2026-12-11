@@ -43,7 +43,7 @@ const options: ReadonlyArray<{
     value: "act-as-me",
     label: msg("Act as me"),
     description: msg(
-      "Read and act with this environment's own sign-in, even on PRs from environments signed in as another account. One environment at a time.",
+      "Read and act with this environment's own sign-in on PRs from environments set to Read and act, even ones signed in as another account. One environment at a time.",
     ),
   },
 ];

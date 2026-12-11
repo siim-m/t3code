@@ -58,6 +58,7 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
   createEnvironmentQueryAtomFamily,
+  environmentConnectionAtom,
   queryPersistenceKey,
   type QueryAnswerHandler,
 } from "./runtime.ts";
@@ -1570,13 +1571,31 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     onServingProject: (environmentId, reference, projectId) =>
       recordServingProject(refreshes, environmentId, reference, projectId),
   });
-  const routingGrants = runtime
-    .atom(
-      Stream.unwrap(
-        PullRequestRoutingPermissions.pipe(Effect.map((permissions) => permissions.changes)),
-      ),
-    )
-    .pipe(Atom.withLabel("environment-data:pull-requests:routing-grants"));
+  const routingGrants = runtime.atom(
+    Stream.unwrap(
+      PullRequestRoutingPermissions.pipe(Effect.map((permissions) => permissions.changes)),
+    ),
+  );
+  // Who answers a read, and as whom, follows the grants and whether the act-as-me holder is up.
+  const routingSignal = Atom.make((get) => {
+    const grants = AsyncResult.getOrElse(get(routingGrants), () => []);
+    const holder = grants.find((grant) => grant.actAsMe === true)?.environmentId;
+    const connection =
+      holder === undefined
+        ? null
+        : AsyncResult.getOrElse(get(environmentConnectionAtom(runtime, holder)), () => null);
+    return JSON.stringify([
+      grants,
+      connection !== null && connection[0].phase === "connected" && Option.isSome(connection[1]),
+    ]);
+  }).pipe(Atom.withLabel("environment-data:pull-requests:routing-signal"));
+  const refOrRoutingTrigger = (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: PullRequestRef;
+  }) => {
+    const ref = refRefreshTrigger(target);
+    return Atom.make((get) => [ref === undefined ? null : get(ref), get(routingSignal)]);
+  };
   const serialPerEnvironment = {
     mode: "serial",
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
@@ -1588,7 +1607,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       tag: WS_METHODS.pullRequestsActivity,
       execute: (input) => routedRequest(WS_METHODS.pullRequestsActivity, input),
       staleTimeMs: PULL_REQUEST_ACTIVITY_STALE_TIME_MS,
-      refreshTrigger: refRefreshTrigger,
+      refreshTrigger: refOrRoutingTrigger,
     }),
   );
   const detailAnswerAtoms = Atom.family((_key: string) =>
@@ -1609,7 +1628,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
         tag: WS_METHODS.pullRequestsDetail,
         execute: (input) => routedRequest(WS_METHODS.pullRequestsDetail, input),
         staleTimeMs: 60_000,
-        refreshTrigger: refRefreshTrigger,
+        refreshTrigger: refOrRoutingTrigger,
         onAnswer: (target, value, registry) =>
           Effect.sync(() => {
             // Cache reads bypass onAnswer, and server freshness stays separate from local readbacks.
@@ -2012,12 +2031,14 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     detail,
     detailReadVersion,
     /** Who this device reads and acts as on a pull request; null unless an environment acts as me. */
-    actor: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:pull-requests:actor",
-      staleTimeMs: 60_000,
-      execute: (input: PullRequestRef) => resolvePullRequestActor(input),
-      refreshTrigger: () => routingGrants,
-    }),
+    actor: normalizePullRequestQuery(
+      createEnvironmentQueryAtomFamily(runtime, {
+        label: "environment-data:pull-requests:actor",
+        staleTimeMs: 60_000,
+        execute: (input: PullRequestRef) => resolvePullRequestActor(input),
+        refreshTrigger: () => routingSignal,
+      }),
+    ),
     preview,
     previewCard,
     checks,
